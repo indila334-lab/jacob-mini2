@@ -25,6 +25,9 @@ jobs:
           bash -n r4diag/stage_config_instrumentation.sh
           sh -n r4diag/archive-failed-trial-only.sh
           sh -n r4diag/archive-legacy-child-trial.sh
+          bash -n r4diag/install_followup_fix_from_termux.sh
+          python3 r4diag/test_followup_fix.py | tee /tmp/r4diag-followfix-host.log
+          grep -Fx R4DIAG_FOLLOWFIX_HOST_FIXTURES_5_OF_5_PASS /tmp/r4diag-followfix-host.log
           python3 r4diag/test_archive_legacy_child.py | tee /tmp/r4diag-legacy-archive.log
           grep -Fx R4DIAG_LEGACY_ARCHIVE_FIXTURES_9_OF_9_PASS /tmp/r4diag-legacy-archive.log
           bash -n r4diag/repair-rearm-from-termux.sh
