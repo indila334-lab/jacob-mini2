@@ -1,0 +1,28 @@
+name: R4diag post-Go phone verifier repair, byte-exact and rollback
+on:
+  push:
+    paths:
+      - "r4diag/patch_phone_remote_go_receipt.py"
+      - "r4diag/install_phone_remote_go_receipt_from_termux.sh"
+      - "r4diag/test_phone_remote_go_receipt.py"
+      - ".github/workflows/test-r4diag-phone-remote-go-receipt.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  no-hardware:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate exact byte-only phone remote Go receipt change
+        run: |
+          set -euo pipefail
+          bash -n r4diag/install_phone_remote_go_receipt_from_termux.sh
+          python3 -m py_compile r4diag/patch_phone_remote_go_receipt.py
+          python3 -m unittest r4diag/test_phone_remote_go_receipt.py -v
+          grep -Fq 'bash "$phone" --verify' r4diag/install_phone_remote_go_receipt_from_termux.sh
+          grep -Fq 'cp -p "$backup" "$phone"' r4diag/install_phone_remote_go_receipt_from_termux.sh
+          ! grep -Fq 'bash "$phone" --live' r4diag/install_phone_remote_go_receipt_from_termux.sh
+          echo R4DIAG_GOPHONE_11_HOST_TESTS_PASS
+          echo R4DIAG_GOPHONE_PHYSICAL_DEVICE_NOT_TOUCHED
