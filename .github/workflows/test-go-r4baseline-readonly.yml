@@ -1,0 +1,29 @@
+name: R4baseline read-only stage checker matches installed version
+on:
+  push:
+    paths:
+      - "r4diag/go_r4baseline_checkonly.sh"
+      - ".github/workflows/test-go-r4baseline-readonly.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  no-device:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate read-only stage checks with no writes, commands or secrets
+        run: |
+          set -euo pipefail
+          f=r4diag/go_r4baseline_checkonly.sh
+          bash -n "$f"
+          test "$(grep -c '^check ' "$f")" = 18
+          grep -Fq 'check go_connector_sha' "$f"
+          grep -Fq 'check current_rawdiag_sha' "$f"
+          grep -Fq 'check last_trial_restored' "$f"
+          ! grep -Fq "last_failure_queue" "$f"
+          ! grep -Fq "guardian-finished" "$f"
+          grep -Fq -- '--check-only' "$f"
+          ! grep -Eq '(^|[;[:space:]])(rm|mv|cp|chmod|chown|reboot|kill|systemctl|curl|wget|git[[:space:]]+push)([[:space:]]|$)' "$f"
+          echo R4GO_BASELINE_DIAG_18_READONLY_CHECKS_VERIFIED
