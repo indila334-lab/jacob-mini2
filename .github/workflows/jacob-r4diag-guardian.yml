@@ -24,6 +24,8 @@ jobs:
           sh -n r4diag/controller-lifecycle-probe.sh
           bash -n r4diag/stage_config_instrumentation.sh
           sh -n r4diag/archive-failed-trial-only.sh
+          python3 r4diag/test_detached_target.py | tee /tmp/r4diag-detached-target.log
+          grep -Fx R4DIAG_DETACHED_TARGET_FIXTURES_6_OF_6_PASS /tmp/r4diag-detached-target.log
           python3 r4diag/test_archive_failed_trial.py | tee /tmp/r4diag-archive.log
           grep -Fx R4DIAG_ARCHIVE_FIXTURES_8_OF_8_PASS /tmp/r4diag-archive.log
           python3 r4diag/test_config_failure_instrument.py | tee /tmp/r4diag-failure-instrument.log
