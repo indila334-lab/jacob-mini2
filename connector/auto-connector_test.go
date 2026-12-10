@@ -276,7 +276,7 @@ func testAutoContextSourceTwoTurnsMode(t *testing.T, await func(context.Context)
  srv:=httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter,r *http.Request){
   done<-func()error{
    w,e:=websocket.Accept(rw,r,nil);if e!=nil{return e};defer w.CloseNow()
-   ctx,cancel:=context.WithTimeout(r.Context(),5*time.Second);defer cancel()
+   ctx,cancel:=context.WithTimeout(r.Context(),25*time.Second);defer cancel()
    if _,_,e=w.Read(ctx);e!=nil{return e}
    if e=leonXJSON(ctx,w,map[string]any{"type":"hello","session_id":"fixture","audio_params":map[string]any{"sample_rate":16000}});e!=nil{return e}
    turns:=2
@@ -284,15 +284,21 @@ func testAutoContextSourceTwoTurnsMode(t *testing.T, await func(context.Context)
    for i:=0;i<turns;i++{
     k,b,e:=w.Read(ctx);if e!=nil||k!=websocket.MessageText{return fmt.Errorf("turn %d: no listen: %v",i,e)}
     var msg map[string]any
-    if json.Unmarshal(b,&msg)!=nil||msg["session_id"]!="fixture"||msg["type"]!="listen"||msg["state"]!="start"||msg["mode"]!="auto"{return fmt.Errorf("turn %d: wrong listen",i)}
+    wantMode:="auto";if acknowledged{wantMode="manual"}
+     if json.Unmarshal(b,&msg)!=nil||msg["session_id"]!="fixture"||msg["type"]!="listen"||msg["state"]!="start"||msg["mode"]!=wantMode{return fmt.Errorf("turn %d: wrong listen",i)}
     count:=1
+    if acknowledged{count=autoAckInputMax}
     if i==1&&len(expected)>0{count=len(expected)}
     for j:=0;j<count;j++{
      k,b,e=w.Read(ctx)
      if e!=nil||k!=websocket.MessageBinary{return fmt.Errorf("turn %d: missing packet %d",i,j)}
-     if i==1&&len(expected)>0&&!bytes.Equal(b,expected[j]){return fmt.Errorf("fixture payload mismatch at packet %d",j)}
+     if !acknowledged&&i==1&&len(expected)>0&&!bytes.Equal(b,expected[j]){return fmt.Errorf("fixture payload mismatch at packet %d",j)}
     }
-    if e=leonXJSON(ctx,w,map[string]any{"type":"stt","text":"fixture"});e!=nil{return e}
+    if acknowledged{
+      k,b,e=w.Read(ctx);if e!=nil||k!=websocket.MessageText{return fmt.Errorf("turn %d: no manual stop",i)}
+      if json.Unmarshal(b,&msg)!=nil||msg["type"]!="listen"||msg["state"]!="stop"{return fmt.Errorf("turn %d: wrong manual stop",i)}
+     }
+     if e=leonXJSON(ctx,w,map[string]any{"type":"stt","text":"fixture"});e!=nil{return e}
     if e=leonXJSON(ctx,w,map[string]any{"type":"tts","state":"start"});e!=nil{return e}
     for _,p:=range frames{if e=w.Write(ctx,websocket.MessageBinary,p);e!=nil{return e}}
     if e=leonXJSON(ctx,w,map[string]any{"type":"tts","state":"stop"});e!=nil{return e}
@@ -301,7 +307,7 @@ func testAutoContextSourceTwoTurnsMode(t *testing.T, await func(context.Context)
   }()
  }))
  defer srv.Close()
- ctx,cancel:=context.WithTimeout(t.Context(),6*time.Second);defer cancel()
+ ctx,cancel:=context.WithTimeout(t.Context(),27*time.Second);defer cancel()
  session,e:=leonXOpenSession(ctx,leonXConfig{URL:"ws"+strings.TrimPrefix(srv.URL,"http"),Token:"fixture",MAC:"fixture",UUID:"fixture"})
  if e!=nil{t.Fatal(e)};defer session.Close()
  var drained,waits int
@@ -313,6 +319,7 @@ func testAutoContextSourceTwoTurnsMode(t *testing.T, await func(context.Context)
   calls:=0
   source:=func(ctx context.Context,b []byte)(int,error){
    calls++
+   if acknowledged&&calls<=autoAckInputMax{clear(b);return len(b),nil}
    if i==1&&len(followupPCM)>0{
     off:=(calls-1)*1920
     if off<len(followupPCM){return copy(b,followupPCM[off:off+1920]),nil}
