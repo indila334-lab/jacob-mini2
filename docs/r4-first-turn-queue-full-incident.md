@@ -47,6 +47,14 @@ Two new mock-backend tests in `connector/auto-connector_test.go`: delayed TTS bl
 
 **Required next physical step:** one verified Termux download + Git blob + `bash -n` + `--stage-only` only. If stage successful, a *separate* `bash "$HOME/jacob-r4diag/r4diag-phone.sh" --live` owner-initiated test can address first turn and collect raw/VQE second-turn levels. Do NOT repeat older --live now.
 
+## Owner-requested R2/R3/R4 baseline installer (2026-12-10 23:30 UTC)
+
+After previous Go stage returned `R4DIAG_GOEARLY_ERROR=remote_preflight_not_safe` without changes, owner explicitly requested retaining **only the R2/R3/R4 level of safety checks** instead of new brittle preconditions. No claim has been made about which individual old check failed.
+
+New separate `r4diag/install_go_r4baseline_from_termux.sh`, exact source commit `d6a42844fc7e5fb172770f12bd3ba90d5cd7c6a1`, Git blob `f1e78bd17d8305712f6d7cdc01565219cc2d539c`. New patcher `r4diag/patch_go_r4baseline_digest.py` commit `e064439f27337f58f286f3a856f676b4db40d40a`, blob `8c0537b7d9d0c766dd2ab6f4a09ddd746eea4993`. The stage requires only the stock process checks, existing controller/guardian syntax, SHA-pinned installed Go + raw diagnostic and untouched original R4 Go, the prior trial's `restored` marker, absence of an active `client.json`, and non-clobbering backup/atomic-swap/rollback paths. **Removed** exact past failure-string greps, controller-log content check, `guardian-finished`/exit markers, and fragile phone prompt text check. Controller patch updates exactly one Go SHA and leaves R4/R2/R3 safety implementation intact. No firmware or user/device secrets modified, no `--live` invoked.
+
+Host-only CI [48673227325](https://github.com/indila334-lab/jacob-mini2/actions/runs/48673227325) **SUCCESS, 12/12** tests. **Physical installation not yet rerun**. The previously staged `raw-vs-VQE` follower remains intact; stock Alice is restored. The original overly strict installer should NOT be re-run.
+
 ## Separate work
 
 The *second-turn* wake-free problem remains: physical prior test 936 Audio events, 16 calibration, 920 listening, post-VQE peak 37, threshold 266; no speech-onset. `raw-vs-VQE` source was staged safely but physical trial aborted on the unrelated first-turn queue bug. The separately compiled XiaoZhi-style continuous second-turn prototype passed host 22 + Rust binary 18 tests but is **NOT deployed**. Do not mix these two root causes.
