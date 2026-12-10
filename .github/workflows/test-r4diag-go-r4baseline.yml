@@ -1,0 +1,24 @@
+name: R2 R3 R4 baseline Go stage regression
+on:
+  push:
+    paths:
+      - "r4diag/install_go_r4baseline_from_termux.sh"
+      - "r4diag/patch_go_r4baseline_digest.py"
+      - "r4diag/test_go_r4baseline_installer.py"
+      - ".github/workflows/test-r4diag-go-r4baseline.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  no-device:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify original R4 baseline checks and SHA-only Go change
+        run: |
+          set -euo pipefail
+          bash -n r4diag/install_go_r4baseline_from_termux.sh
+          python3 -m unittest r4diag/test_go_r4baseline_installer.py -v
+          echo R4GO_BASELINE_HOST_12_TESTS_PASS
+          echo R4GO_BASELINE_NO_HARDWARE_ACTION=yes
