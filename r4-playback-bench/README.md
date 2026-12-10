@@ -37,3 +37,21 @@ This mock does not recreate real Mini 2 ALSA hardware timing. The 350ms pause de
 - Add an explicit listening/processing indicator after `JACOB_STREAM_WAKE`; current phone prompt after `JACOB_STREAM_ARMED` alone does not confirm wake. Do not insert a playback beep over an open microphone.
 - Review `connector/device-dialogue.go` ordering: the next capture is opened only after `player.drain(ctx)` succeeds and `JACOB_DIALOGUE_TURN_PLAYBACK_DRAINED=1`; this is **source-level** evidence, not proof of real ALSA drain. Never start a second microphone after a failed drain.
 - **R3/R4 owner runners, device and stock Alice are untouched by this bench.** The active task is a physical R4 fix, not R5 installation or a return to the historical Quasar voice patch.
+
+## Next isolated R4 experiment: startup jitter prebuffer (2026-12-10)
+
+**Actual public GitHub Actions run:** [48597142964](https://github.com/indila334-lab/jacob-mini2/actions/runs/48597142964) finished **success**. The job log contains both `R4_HOST_BENCH_5_OF_5_PASS` and `R4_JITTER_BENCH_8_OF_8_PASS`, verified separately in GitHub. All 13 tests are **mock/host-only**, not a physical Mini 2 R4 repair.
+
+New files:
+
+- `pcm-output-r4-buffered.c`: independently named R4 candidate. It reads a bounded 500ms PCM prefix (96,000 bytes for 48kHz S16LE stereo) **before opening ALSA**. A shorter utterance is flushed at EOF. After the initial prefix it plays remaining packets by streaming; it does not guarantee resistance to later stalls. The player differentiates write/drain failures and emits `PCM_PLAYBACK_DRAINED_FRAMES=N` **only** after clean ALSA drain and close. No automatic `snd_pcm_recover`; no false claim of audible fidelity on -EPIPE. This is **not** installed on any device.
+- `jitter_bench.py`: 8 deterministic fake ALSA tests in the public CI, including reproduction of the legacy 350ms startup stall, successful complete-byte playback for the new variant under that startup stall, short 200ms answer, late stall expected fail-closed, forced write/drain EPIPE, empty stream, and contiguous full stream.
+
+Run from the public repo root:
+
+```bash
+python3 r4-playback-bench/bench.py
+python3 r4-playback-bench/jitter_bench.py
+```
+
+**Limits:** The mock's XRUN clock is intentionally simple and does not model actual sound hardware ring-buffer scheduling or packet delays from XiaoZhi. 500ms startup buffering adds up to 500ms initial latency and cannot hide later stalls. It does **not** fix the independent `REPLY_TEXT=matches_stt` problem or the ~16.7s server-side TTS-start-to-first-audio lag, and it does not establish whether the actual 10 Dec hardware -EPIPE originated from `snd_pcm_writei` vs `snd_pcm_drain`. Next: host-only cloud event/timing analysis and a non-invasive wake/processing confirmation path, then separately approved diagnostic hardware R4 trial. R3 and the existing R4 device binaries must remain byte-identical until the hardware trial is explicitly prepared.
