@@ -359,6 +359,12 @@ func autoDialogueIO(ctx context.Context,s *leonXSession,limit int,open func(cont
 // that the caller's source has actually finished this turn before output.
 // No process, device or service management is performed here.
 func autoTurnWithAcknowledgedIO(ctx context.Context,s *leonXSession,read autoPCMRead,write autoPCMWrite,release func(context.Context)error,allowed func()bool,mark func(string))error{
+ return autoTurnWithSeparatePlayerStart(ctx,s,read,write,release,nil,allowed,mark)
+}
+// The actual Mini2 owner uses this separation: listen.stop may release
+// the microphone BEFORE cloud TTS, but the ALSA reply player is launched
+// ONLY at tts.start. The prior generic callback API remains compatible.
+func autoTurnWithSeparatePlayerStart(ctx context.Context,s *leonXSession,read autoPCMRead,write autoPCMWrite,release func(context.Context)error,startPlayer func(context.Context)error,allowed func()bool,mark func(string))error{
  if s==nil||read==nil||write==nil||release==nil||allowed==nil||mark==nil{return errors.New("invalid acknowledged IO")}
  // Either TTS begins first, or our own explicit listen.stop was sent.
  // Both endpoints must release exactly once, with the same source ACK guard.
@@ -380,7 +386,15 @@ func autoTurnWithAcknowledgedIO(ctx context.Context,s *leonXSession,read autoPCM
     return nil
    }()
   })
-  return releaseErr
+  if releaseErr!=nil{return releaseErr}
+  // Opening the playback sink early could claim ALSA while the backend is
+  // still processing. Do not start it on listen.stop; only on actual TTS.
+  if kind=="tts_start"&&startPlayer!=nil{
+   if e:=ctx.Err();e!=nil{return e}
+   if !allowed(){return errors.New("muted")}
+   return startPlayer(ctx)
+  }
+  return nil
  },true)
 }
 
