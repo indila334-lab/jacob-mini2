@@ -74,13 +74,13 @@ remote "set -eu; umask 077;
   trap 'rm -f \"$new_bin\"' EXIT;
   cat > '$new_bin';
   [ \"\$(sha256sum '$new_bin' | cut -d ' ' -f 1)\" = '$newsha' ];
-  chmod 700 '$new_bin';" < "$tmp/followup.elf" || fail stage_binary
+  chmod 700 '$new_bin'; trap - EXIT" < "$tmp/followup.elf" || fail stage_binary
 remote "set -eu; umask 077;
   [ ! -e '$new_ctl' ] && [ ! -L '$new_ctl' ];
   trap 'rm -f \"$new_ctl\"' EXIT;
   cat > '$new_ctl';
   [ \"\$(sha256sum '$new_ctl' | cut -d ' ' -f 1)\" = '$patchedsha' ];
-  sh -n '$new_ctl'; chmod 700 '$new_ctl'" < "$tmp/patched.sh" || fail stage_controller
+  sh -n '$new_ctl'; chmod 700 '$new_ctl'; trap - EXIT" < "$tmp/patched.sh" || fail stage_controller
 
 # Remote commit is fail-closed and compensates an interrupted swap.
 remote "sh -s -- '$stage' '$origsha' '$patchedsha' '$oldsha' '$newsha'" <<'REMOTE_COMMIT'
