@@ -47,7 +47,7 @@ class SafeStage(unittest.TestCase):
         self.assertIn("v2-followup-capture-ready-diag-20261210", SCRIPT)
         self.assertIn("00dcbdee1d104c6cbda404423a21c5f2409bfe64", SCRIPT)
     def test_no_live_or_stock_changes(self):
-        self.assertIn('if [ "$1" = "--stage-only" ]', SCRIPT)
+        self.assertIn('[ "$#" -eq 1 ] && [ "$1" = "--stage-only" ]', SCRIPT)
         self.assertNotRegex(SCRIPT, r'bash\s+["\']?\$home/r4diag-phone.sh["\']?\s+--live')
         self.assertIn("R4DIAG_READYFIX_ALICE_STOCK_UNTOUCHED", SCRIPT)
         self.assertIn("JACOB_V2_RESTORE=stock_processes_and_config_verified", SCRIPT)
