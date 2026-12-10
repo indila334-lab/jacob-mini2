@@ -1,0 +1,48 @@
+name: Test and build wake-free Jacob follow-up capture
+on:
+  push:
+    paths:
+      - "followup/**"
+      - ".github/workflows/test-build-followup-capture.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test isolated onset policy without audio hardware
+        run: |
+          set -euo pipefail
+          rustc --edition=2021 --test followup/followup_gate.rs -o "$RUNNER_TEMP/followup-gate-tests"
+          "$RUNNER_TEMP/followup-gate-tests" --nocapture
+      - name: Install pinned ARMv7 Linux cross-build tools
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.99.1 --profile minimal --target armv7-unknown-linux-gnueabihf
+          rustup override set 1.99.1
+          cargo install cargo-zigbuild --version 0.24.0 --locked
+          python3 -m venv "$RUNNER_TEMP/jacob-zig"
+          "$RUNNER_TEMP/jacob-zig/bin/pip" install ziglang==0.14.1
+          zig_path=$("$RUNNER_TEMP/jacob-zig/bin/python" -c 'import pathlib, ziglang; print(pathlib.Path(ziglang.__file__).parent / "zig")')
+          test "$("$zig_path" version)" = 0.14.1
+          echo "CARGO_ZIGBUILD_ZIG_PATH=$zig_path" >> "$GITHUB_ENV"
+          echo "CARGO_ZIGBUILD_PYTHON_PATH=/nonexistent/python3" >> "$GITHUB_ENV"
+      - name: Build ARMv7hf and verify source, ABI and module unit tests
+        run: |
+          set -euo pipefail
+          bash -n followup/build-followup-capture.sh
+          bash followup/build-followup-capture.sh "$RUNNER_TEMP/followup-arm"
+          mkdir -p followup-build
+          cp "$RUNNER_TEMP/followup-arm/jacob_followup_capture" followup-build/
+          cp "$RUNNER_TEMP/followup-arm/SHA256SUMS" followup-build/
+          cp "$RUNNER_TEMP/followup-arm/LICENSE" followup-build/
+          cp "$RUNNER_TEMP/followup-arm/corresponding-source.tar.gz" followup-build/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jacob-followup-capture-armhf-experimental
+          path: followup-build/
+          if-no-files-found: error
+          retention-days: 7
