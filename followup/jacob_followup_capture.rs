@@ -64,6 +64,7 @@ async fn capture(tx:Sender<Vec<u8>>,mut stop:Option<watch::Receiver<bool>>)->Res
     // Start VQE streaming only after playback has fully drained.
     // IMPORTANT: Pulsar's set_detection(false) disables *all* voice input,
     // including Audio; wake-free means we simply do not REQUIRE a Wake event.
+    let stream_start = Instant::now();
     h.set_streaming(true);
     let mut end=Instant::now()+Duration::from_secs(30);
     let mut active=false;
@@ -88,6 +89,14 @@ async fn capture(tx:Sender<Vec<u8>>,mut stop:Option<watch::Receiver<bool>>)->Res
                 eprintln!("JACOB_FOLLOWUP_DIAG_WAKE_EVENTS={wake_events}");
                 eprintln!("JACOB_FOLLOWUP_DIAG_CALIBRATION_EVENTS={calibrated_events}");
                 eprintln!("JACOB_FOLLOWUP_DIAG_LISTENING_EVENTS={listening_events}");
+                let d = gate.diagnostic_levels();
+                eprintln!("JACOB_FOLLOWUP_GATE_CAL_MIN={}", d[0]);
+                eprintln!("JACOB_FOLLOWUP_GATE_CAL_MAX={}", d[1]);
+                eprintln!("JACOB_FOLLOWUP_GATE_CAL_MEAN={}", d[2]);
+                eprintln!("JACOB_FOLLOWUP_GATE_LISTEN_MEAN={}", d[3]);
+                eprintln!("JACOB_FOLLOWUP_GATE_LISTEN_PEAK={}", d[4]);
+                eprintln!("JACOB_FOLLOWUP_GATE_ABOVE_THRESHOLD={}", d[5]);
+                eprintln!("JACOB_FOLLOWUP_GATE_LONGEST_STREAK={}", d[6]);
             }
             return Err(if active{"stream deadline"}else{"followup idle"});
         }
@@ -110,7 +119,14 @@ async fn capture(tx:Sender<Vec<u8>>,mut stop:Option<watch::Receiver<bool>>)->Res
                             if preroll.len()==12{preroll.pop_front();}
                             preroll.push_back(pcm.clone());
                             match gate.push(&pcm) {
-                                GateEvent::Calibrating=>calibrated_events+=1,
+                                GateEvent::Calibrating=>{
+                    calibrated_events+=1;
+                    // READY follows the sixteenth received PCM calibration frame.
+                    if calibrated_events == 16 {
+                        eprintln!("JACOB_FOLLOWUP_READY_AFTER_MS={}", stream_start.elapsed().as_millis());
+                        eprintln!("JACOB_FOLLOWUP_LISTENING_READY");
+                    }
+                },
                                 GateEvent::Listening=>listening_events+=1,
                                 GateEvent::SpeechStarted=>{
                                     active=true;
