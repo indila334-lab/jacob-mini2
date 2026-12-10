@@ -22,6 +22,11 @@ jobs:
           sh -n r4diag/config-permissions-probe.sh
           sh -n r4diag/config-rootcause-readonly.sh
           sh -n r4diag/controller-lifecycle-probe.sh
+          bash -n r4diag/stage_config_instrumentation.sh
+          python3 r4diag/test_config_failure_instrument.py | tee /tmp/r4diag-failure-instrument.log
+          grep -Fx R4DIAG_CONFIG_INSTRUMENT_HOST_4_OF_4_PASS /tmp/r4diag-failure-instrument.log
+          python3 r4diag/test_stage_config.py | tee /tmp/r4diag-staged-controller.log
+          grep -Fx R4DIAG_STAGE_HOST_FIXTURES_5_OF_5_PASS /tmp/r4diag-staged-controller.log
           python3 r4diag/test_controller_lifecycle.py | tee /tmp/r4diag-lifecycle.log
           grep -Fx R4DIAG_LIFECYCLE_FIXTURES_4_OF_4_PASS /tmp/r4diag-lifecycle.log
           python3 r4diag/test_client_metadata.py | tee /tmp/r4diag-client-metadata.log
