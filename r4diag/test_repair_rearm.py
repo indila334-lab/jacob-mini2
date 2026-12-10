@@ -77,7 +77,7 @@ while [[ $# -gt 0 ]]; do
  esac
 done
 [ -n "$dst" ] && [ -n "$url" ] || exit 2
-file="\${url##*/}"
+file="${url##*/}"
 case "$file" in
  fix_detached_target.py|stage_fixed_detached_target.sh|archive-legacy-child-trial.sh) ;;
  *) exit 6;;
