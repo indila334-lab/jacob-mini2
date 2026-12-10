@@ -125,7 +125,24 @@ async fn capture(tx:Sender<Vec<u8>>,mut stop:Option<watch::Receiver<bool>>)->Res
                         }
                         if total==MAX{break;}
                     }
-                    FrontendEvent::Wake{..}=>{wake_events+=1;h.wake_handled()},
+                    FrontendEvent::Wake{preroll:wake_pcm,..}=>{
+                        wake_events+=1;
+                        h.wake_handled();
+                        // The normal follow-up path remains wake-free. However, if the
+                        // calibrated gate missed actual speech and the highly selective
+                        // hardware spotter detected "алиса", do not discard that utterance.
+                        // This also accepts a follow-up WITH a wake word as a recovery path.
+                        if !active {
+                            active=true;
+                            end=Instant::now()+Duration::from_secs(22);
+                            eprintln!("JACOB_FOLLOWUP_WAKE_RECOVERY");
+                            if preroll.is_empty() {
+                                if !wake_pcm.is_empty(){submit(&tx,&mut total,&wake_pcm)?;}
+                            } else {
+                                for samples in preroll.drain(..){submit(&tx,&mut total,&samples)?;}
+                            }
+                        }
+                    },
                     _=>{}
                 }
             }
