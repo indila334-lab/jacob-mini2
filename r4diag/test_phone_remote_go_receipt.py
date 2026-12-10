@@ -9,7 +9,7 @@ spec=importlib.util.spec_from_file_location("phonepatch",here/"patch_phone_remot
 mod=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 
-BASE=b'''#!/data/data/com.termux/files/usr/bin/bash
+BASE=rb'''#!/data/data/com.termux/files/usr/bin/bash
 go_sha=1111111111111111111111111111111111111111111111111111111111111111
 old_go_sha=22f826af996329618343679c28e17ba98ca73283123dd465cdfe5ede08e92af5
 old_pcm_sha=937407f7d34aadfa35659d7a680fc625e5893b361659918becfe7b57b4a49bf2
@@ -22,10 +22,10 @@ check_remote_diag(){
   test -f '$ctl' && test ! -L '$ctl' && sh -n '$ctl';
   test -f '$guard' && test ! -L '$guard' && sh -n '$guard';
   for f in jacob_stream_capture jacob_followup_capture launch-one-turn-armhf; do
-   test -x '$bin/'"\\$f" && test ! -L '$bin/'"\\$f" || exit 1;
+   test -x '$bin/'\"\$f\" && test ! -L '$bin/'\"\$f\" || exit 1;
   done;
-  test "\\$(sha256sum '$bin/jacob-auto-connector-arm' | cut -d ' ' -f 1)" = '$go_sha';
-  test "\\$(sha256sum '$bin/pcm-output-armhf' | cut -d ' ' -f 1)" = '$pcm_sha';
+  test \"\$(sha256sum '$bin/jacob-auto-connector-arm' | cut -d ' ' -f 1)\" = '$go_sha';
+  test \"\$(sha256sum '$bin/pcm-output-armhf' | cut -d ' ' -f 1)\" = '$pcm_sha';
   grep -Fq 'v2-binaries-r4diag' '$ctl';
   grep -Fq 'v2-dialogue-trial-r4diag' '$ctl';
   grep -Fq 'v2-dialogue-trial-r4diag' '$guard'" || fail remote_diag_integrity
@@ -43,6 +43,17 @@ case "$1" in
 esac
 '''
 class PhoneReceipt(unittest.TestCase):
+    def test_exact_owner_escaped_remote_shell_quote(self):
+        # The real user sent: test \\"\\$(sha256sum ...)\\" = '$go_sha'
+        # This regression would have failed in the prior 11/11 green suite:
+        # its fake fixture omitted backslashes before the remote double quotes.
+        self.assertIn(mod.OLD_LINE.encode("ascii"),BASE)
+        self.assertIn(b'\\\"\\$(sha256sum',BASE)
+    def test_updated_script_is_valid_bash(self):
+        import subprocess
+        result=subprocess.run(["bash","-n"],input=mod.patch_bytes(BASE),
+            stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+        self.assertEqual(result.returncode,0,result.stderr.decode())
     def test_patch_exact_sole_remote_hash_not_global(self):
         new=mod.patch_bytes(BASE)
         self.assertEqual(new.replace(mod.NEW_LINE.encode(),mod.OLD_LINE.encode(),1),BASE)
