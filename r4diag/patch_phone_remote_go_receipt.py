@@ -2,7 +2,8 @@
 """R4diag Termux runner post-Go-upgrade SHA receipt; local, exactly one line.
 
 The PREEXISTING phone Go payload SHA/check in check_local_payload MUST stay
-unchanged. Only check_remote_diag's *installed* Go digest is updated.
+unchanged. Only check_remote_diag's *installed* Go digest is updated. This literal
+matches the escaped Bash \" inside the existing remote SSH command.
 No device writes, no secrets/log content; does not execute --live.
 """
 from pathlib import Path
@@ -10,7 +11,7 @@ import re
 import sys
 
 NEW="1cbebd6cf60cdfb9da0b4391da690d90bf3cff2e8be850cb97bc36fd61c0e387"
-OLD_LINE=r"""  test "\$(sha256sum '$bin/jacob-auto-connector-arm' | cut -d ' ' -f 1)" = '$go_sha';"""
+OLD_LINE=r"""  test \"\$(sha256sum '$bin/jacob-auto-connector-arm' | cut -d ' ' -f 1)\" = '$go_sha';"""
 NEW_LINE=OLD_LINE.replace("= '$go_sha';",f"= '{NEW}';")
 KEEP=(
     b'check_local_payload(){',
