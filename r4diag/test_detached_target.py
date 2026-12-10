@@ -62,7 +62,7 @@ def main():
     print("R4DIAG_WRONG_SOURCE_FAIL_CLOSED_PASS")
     patched = repair(source)
     assert patched.count(NEW) == 1 and OLD not in patched
-    assert patched.count('R4DIAG_CONFIG_FAIL_CONTEXT') == 1
+    assert patched.count('R4DIAG_CONFIG_FAIL_CONTEXT') == 2  # fixture comment + emitted marker
     print("R4DIAG_ONE_LINE_TARGET_PATCH_PASS")
     try:
         repair(patched)
