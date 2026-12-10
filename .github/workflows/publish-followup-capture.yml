@@ -14,15 +14,16 @@ jobs:
     steps:
       - name: Fetch and verify exact tested ARM artifact
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           gh run download 48516746367 --repo "$GITHUB_REPOSITORY" -n jacob-followup-capture-armhf-experimental -D followup-release
           ( cd followup-release && sha256sum -c SHA256SUMS )
+          sha256sum followup-release/jacob_followup_capture
           file followup-release/jacob_followup_capture
       - name: Publish isolated experimental follow-up release
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           tag=v2-followup-capture-20261210
