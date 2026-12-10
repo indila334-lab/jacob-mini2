@@ -1,0 +1,43 @@
+name: Publish pinned R4diag early source release Go connector
+on:
+  push:
+    paths:
+      - ".github/workflows/publish-r4diag-earlyrelease-connector.yml"
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact green Go ARMv7 fixture run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run=48670542269
+          tested=6d937a3b867f10f6a6bdde7f773aeb9428abf277
+          newsha=1cbebd6cf60cdfb9da0b4391da690d90bf3cff2e8be850cb97bc36fd61c0e387
+          test "$(gh run view "$run" -R "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)" = success
+          test "$(gh run view "$run" -R "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = "$tested"
+          gh run download "$run" -R "$GITHUB_REPOSITORY" -n jacob-auto-connector-arm-v2-explicit-stop -D r4-connector
+          test -s r4-connector/jacob-auto-connector-arm
+          test -s r4-connector/APACHE-2.0-UPSTREAM-LICENSE
+          printf '%s  %s\n' "$newsha" r4-connector/jacob-auto-connector-arm | sha256sum -c -
+          file r4-connector/jacob-auto-connector-arm | grep -q 'ELF 32-bit.*ARM'
+          (cd r4-connector && sha256sum jacob-auto-connector-arm APACHE-2.0-UPSTREAM-LICENSE > SHA256SUMS)
+          echo R4_EARLYRELEASE_GO_ARM_SHA_VERIFIED
+      - name: Publish new immutable R4diag Go prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=v2-dialogue-connector-earlyrelease-20261211
+          if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "R4_EARLYRELEASE_RELEASE_ALREADY_EXISTS=$tag"
+            exit 0
+          fi
+          gh release create "$tag" r4-connector/jacob-auto-connector-arm r4-connector/SHA256SUMS r4-connector/APACHE-2.0-UPSTREAM-LICENSE -R "$GITHUB_REPOSITORY" --target 6d937a3b867f10f6a6bdde7f773aeb9428abf277 --title "R4diag: release source on input stop, start player on TTS" --notes "ARMv7 statically linked Go fixture run 48670542269 and SHA256 1cbebd6cf60cdfb9da0b4391da690d90bf3cff2e8be850cb97bc36fd61c0e387. Cloud session remains single. On locally sent manual listen.stop the first audio source gets its explicit source-release ACK immediately; delay or missing TTS no longer leaves Rust source queue to fill. ALSA player is started only after actual tts.start; prior release-on-TTS path remains as fallback, exactly once. Early release and fail-closed regression tests pass. No changes to firmware, stock Alice or R4 legacy. Separate guarded install required; no physical Mini 2 validation yet." --prerelease
+          echo R4_EARLYRELEASE_GO_RELEASE_PUBLISHED
