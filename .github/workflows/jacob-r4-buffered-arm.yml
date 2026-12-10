@@ -1,0 +1,61 @@
+name: Jacob R4 standalone buffered player ARMhf candidate
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'r4-playback-bench/pcm-output-r4-buffered.c'
+      - 'r4-playback-bench/jitter_bench.py'
+      - 'r4-playback-bench/mock_alsa.c'
+      - '.github/workflows/jacob-r4-buffered-arm.yml'
+permissions:
+  contents: read
+jobs:
+  host-before-cross-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate source and timing model without hardware
+        run: |
+          set -euo pipefail
+          python3 r4-playback-bench/jitter_bench.py | tee /tmp/r4-jitter-ci.log
+          grep -Fx R4_JITTER_BENCH_8_OF_8_PASS /tmp/r4-jitter-ci.log
+  build-armhf:
+    needs: host-before-cross-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile isolated R4 candidate for Mini 2 glibc 2.23
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/zig"
+          "$RUNNER_TEMP/zig/bin/pip" install ziglang==0.14.1
+          zig_path=$("$RUNNER_TEMP/zig/bin/python" -c 'import pathlib, ziglang; print(pathlib.Path(ziglang.__file__).parent / "zig")')
+          test "$("$zig_path" version)" = 0.14.1
+          mkdir -p "$RUNNER_TEMP/r4-output"
+          "$zig_path" cc -target arm-linux-gnueabihf.2.23 -mcpu=cortex_a7 \
+            -O2 -Wall -Wextra -Werror \
+            r4-playback-bench/pcm-output-r4-buffered.c -ldl \
+            -o "$RUNNER_TEMP/r4-output/pcm-output-r4-buffered-armhf"
+          file "$RUNNER_TEMP/r4-output/pcm-output-r4-buffered-armhf"
+          readelf -h "$RUNNER_TEMP/r4-output/pcm-output-r4-buffered-armhf" | grep ARM
+          readelf -l "$RUNNER_TEMP/r4-output/pcm-output-r4-buffered-armhf" | grep -F /lib/ld-linux-armhf.so.3
+          readelf --version-info "$RUNNER_TEMP/r4-output/pcm-output-r4-buffered-armhf" > "$RUNNER_TEMP/r4-output/elf-versions.txt"
+          python3 - <<'PY'
+          import os,pathlib,re
+          s=(pathlib.Path(os.environ["RUNNER_TEMP"])/"r4-output/elf-versions.txt").read_text()
+          versions=[tuple(map(int,v.split("."))) for v in re.findall(r"GLIBC_(\d+(?:\.\d+)+)",s)]
+          assert versions and max(versions)<=(2,23), versions
+          print("R4_ARM_MAX_GLIBC="+ ".".join(map(str,max(versions))))
+          PY
+          (cd "$RUNNER_TEMP/r4-output" && sha256sum pcm-output-r4-buffered-armhf > SHA256SUMS)
+          echo R4_ARMHF_CANDIDATE_COMPILED_NOT_INSTALLED
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jacob-r4-buffered-player-armhf-candidate
+          path: ${{ runner.temp }}/r4-output
+          if-no-files-found: error
+          retention-days: 7
