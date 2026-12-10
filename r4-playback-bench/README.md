@@ -59,3 +59,25 @@ python3 r4-playback-bench/jitter_bench.py
 ## ARMhf artifact for future bounded R4 trial
 
 **Public GitHub Actions run [48597722022](https://github.com/indila334-lab/jacob-mini2/actions/runs/48597722022): completed/success.** Job host-before-cross-build passed all 8 R4-only jitter/mock ALSA gates. Dependent ARM cross-compile job succeeded with pinned Zig 0.14.1, strict `-Wall -Wextra -Werror`, ARM 32-bit EABI5, `/lib/ld-linux-armhf.so.3`, max needed GLIBC **2.4** (within 2.23 ceiling). Upload-artifact succeeded; artifact ID **16430260283**, name `jacob-r4-buffered-player-armhf-candidate`, expires **17 Dec 2026 16:50 UTC**. The ZIP contains `pcm-output-r4-buffered-armhf`, `SHA256SUMS`, and `elf-versions.txt`. Archive ZIP digest `sha256:77f966d0d1d2d64500a10f9729a1c285b16cb409bebb09747744a42565a73085`; **this is ZIP hash, not the inner ELF's hash**. For the device binary digest, use the bundled `SHA256SUMS` when needed. **Not downloaded to the device or installed, not confirmed executable on actual Mini 2.** Preserve R3/R4 installed binary digests; only a separate diagnostic R4 trial should later stage the candidate.
+
+## Passive cloud-to-speaker timing telemetry (2026-12-10)
+
+In the public R4-only Go sources `connector/auto-connector.go` and `connector/device-dialogue.go` added non-content technical markers, without changing audio routing or source-release handshake:
+
+- `JACOB_DIALOGUE_TTS_START_MS`: when XiaoZhi TTS start is processed (baseline is client `listen/start`).
+- `JACOB_DIALOGUE_SENDER_JOINED_MS`: outbound microphone audio sender stopped.
+- `JACOB_DIALOGUE_SOURCE_RELEASE_BEGIN` and `SOURCE_RELEASE_DURATION_MS`: timing of physical source release/ACK.
+- `JACOB_DIALOGUE_PLAYER_START_BEGIN` and `PLAYER_START_DURATION_MS`: process creation for playback.
+- `JACOB_DIALOGUE_OUTPUT_READY_MS`: source released and playback child spawned.
+- `JACOB_DIALOGUE_FIRST_PACKET_READ_MS`: first received XiaoZhi audio websocket frame, timestamp sampled after websocket read **before** dispatch. Can precede OUTPUT_READY if sound arrives while source is releasing.
+- `JACOB_DIALOGUE_FIRST_PACKET_HANDLED_MS`: event delivered and packet decoded.
+- `JACOB_DIALOGUE_FIRST_PCM_WRITTEN_MS` and historical `FIRST_AUDIO_MS`: bytes accepted by local player **pipe**, NOT audibly played by hardware. The successful `PCM_PLAYBACK_DRAINED_FRAMES=N` remains sole source-controlled receipt for clean ALSA drain. No transcript/PCM/token is included in diagnostic markers.
+
+**Actual public GitHub Actions run [48598787123](https://github.com/indila334-lab/jacob-mini2/actions/runs/48598787123) = completed/success**: Go fixture tests for acknowledged source release, two-turn session, and drain-error ordering passed; cross-compiled a **separate** 32-bit ARMv7 static diagnostic client. Artifact ID `16429349207`, name `jacob-r4-timing-connector-armv7-diagnostic-not-installed`, expires **17 Dec 2026 16:56 UTC**; ZIP sha256 `5d103f1af8bbfc7b572be1ab85e980bb86bbd9f24d437f04262ccb43a2dc9d2a` (ZIP digest, not actual ELF). This source and build have **not** been installed or run on Mini 2, therefore the original 16.7-second hardware delay remains unexplained. Stock R3 and the owner's prior installed R4 remain byte-identical.
+
+**Future bounded physical R4 diagnosis:** first ensure reliable stock Alice restoration and don't repeat the unmodified R4 trial. Stage isolated diagnostic binaries only after validating their SHA256, guard/rollback and device space. After first wake and complete cloud turn, measure timing gaps:
+`OUTPUT_READY_MS - TTS_START_MS` (source/capture handoff overhead),
+`FIRST_PACKET_READ_MS - TTS_START_MS` (when audio actually arrived),
+`FIRST_PCM_WRITTEN_MS - FIRST_PACKET_HANDLED_MS` (local write latency).
+Interpret only after checking ordering and source receipt; never infer acoustic play time from these values. In parallel, `REPLY_TEXT=matches_stt` remains a separate protocol/content-quality issue, and user-facing wake acknowledgment remains to be implemented.
+
