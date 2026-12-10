@@ -1,0 +1,34 @@
+name: R4diag phone Go integrity actual owner shell-escaping regression
+on:
+  push:
+    paths:
+      - "r4diag/patch_phone_remote_go_receipt.py"
+      - "r4diag/install_phone_remote_go_receipt_v2_from_termux.sh"
+      - "r4diag/test_phone_remote_go_receipt.py"
+      - ".github/workflows/test-r4diag-phone-remote-go-receipt-v2.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  no-hardware:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prove actual owner escaped quote sample patches exactly once and Bash remains valid
+        run: |
+          set -euo pipefail
+          patcher=r4diag/patch_phone_remote_go_receipt.py
+          installer=r4diag/install_phone_remote_go_receipt_v2_from_termux.sh
+          bash -n "$installer"
+          python3 -m py_compile "$patcher"
+          python3 -m unittest r4diag/test_phone_remote_go_receipt.py -v
+          test "$(git hash-object "$patcher")" = 87dc4902288ff5cf6b6e55936d33fcf5313a5ada
+          grep -Fq 'a5ed9a1fa1e8c67f9691b4efa4db2888382d32d5/r4diag/patch_phone_remote_go_receipt.py' "$installer"
+          grep -Fq '87dc4902288ff5cf6b6e55936d33fcf5313a5ada' "$installer"
+          grep -Fq 'cp -p "$backup" "$phone"' "$installer"
+          grep -Fq 'bash "$phone" --verify' "$installer"
+          grep -Fq 'R4DIAG_GOPHONE_V2_NO_VOICE_RUN' "$installer"
+          ! grep -Fq 'bash "$phone" --live' "$installer"
+          echo R4DIAG_GOPHONE_V2_ESCAPED_QUOTE_REGRESSIONS_13_PASS
+          echo R4DIAG_GOPHONE_V2_NO_HARDWARE_ACTION=yes
