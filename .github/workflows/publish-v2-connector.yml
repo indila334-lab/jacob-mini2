@@ -1,0 +1,33 @@
+name: Publish verified experimental ARMv7 connector
+on:
+  push:
+    paths:
+      - ".github/workflows/publish-v2-connector.yml"
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Fetch and verify exact successful CI artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download 48510448338 --repo "$GITHUB_REPOSITORY" -n jacob-auto-connector-arm-v2-explicit-stop -D build-output
+          echo "02eb090b5f6997e7ed850fd284274cc153a7456e55856305dca4ecde2a0558f6  build-output/jacob-auto-connector-arm" | sha256sum -c -
+          file build-output/jacob-auto-connector-arm
+      - name: Publish prerelease for optional one-turn device trial
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=v2-connector-explicit-stop-20261210
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "RELEASE_EXISTS=$tag"
+            exit 0
+          fi
+          gh release create "$tag" build-output/jacob-auto-connector-arm build-output/APACHE-2.0-UPSTREAM-LICENSE --repo "$GITHUB_REPOSITORY" --target e69c0efdf01e20dfc7f517638ea26fa23ea8e7c6 --title "Jacob V2 connector — explicit listen stop (experimental)" --notes "ARMv7 Go connector built and tested on synthetic delayed-response backend. SHA256: 02eb090b5f6997e7ed850fd284274cc153a7456e55856305dca4ecde2a0558f6. This is NOT a complete device installer or validated live conversation. No firmware or service changes." --prerelease
