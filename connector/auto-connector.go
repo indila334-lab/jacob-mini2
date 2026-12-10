@@ -25,7 +25,31 @@ func autoServerEnd(kind string,heard,tts bool,samples int)error{
  return errors.New("server ended")
 }
 const autoInputMax=334 // 20.04s maximum submitted audio
-const autoAckInputMax=120 // 7.2s bounded manual one-turn until local end-of-input signal
+// No detected speech: keep the previously proven 7.2 s manual-stop fallback.
+const autoAckInputMax=120
+// When a speech envelope is detected, keep recording until a quiet tail or
+// a safe 16.2 s hard cap, without changing the existing XiaoZhi protocol.
+const autoAckHardMax=270
+const autoAckMinFrames=40
+const autoAckQuietFrames=18
+const autoAckMinVoicedFrames=6
+const autoAckAbsGate=450
+
+type autoAckSpeechEnd struct {frames,voiced,quiet int}
+// Deliberately conservative amplitude gate for an *experimental* single-turn
+// optimizer. No PCM or transcript is retained. The silent fallback preserves
+// the existing proven fixed-window behavior if the microphone level is low.
+func (d *autoAckSpeechEnd) accept(pcm []int16)(bool,string){
+ d.frames++
+ var sum int64
+ for _,v:=range pcm{n:=int64(v);if n<0{n=-n};sum+=n}
+ loud:=len(pcm)>0&&sum/int64(len(pcm))>=autoAckAbsGate
+ if loud{d.voiced++;d.quiet=0}else if d.voiced>=autoAckMinVoicedFrames{d.quiet++}
+ if d.frames>=autoAckMinFrames&&d.voiced>=autoAckMinVoicedFrames&&d.quiet>=autoAckQuietFrames{return true,"silence"}
+ if d.frames>=autoAckInputMax&&d.voiced<autoAckMinVoicedFrames{return true,"fallback"}
+ if d.frames>=autoAckHardMax{return true,"ceiling"}
+ return false,""
+}
 const autoReplyMax=48000*60 // bounded decoded audio, not the follow-up timer
 func autoUnmuted()bool{b,e:=os.ReadFile("/sys/class/gpio/gpio414/value");return e==nil&&bytes.Equal(bytes.TrimSpace(b),[]byte("1"))}
 // The legacy reader remains supported. A future in-process PCM source can
@@ -99,7 +123,7 @@ func autoTurnCoreEventsMode(ctx context.Context,s *leonXSession,read autoPCMRead
  if !allowed(){return errors.New("muted")}
  mode:="auto"
  maxFrames:=autoInputMax
- if explicitEnd {mode="manual";maxFrames=autoAckInputMax}
+ if explicitEnd {mode="manual";maxFrames=autoAckHardMax}
  if err:=leonXJSON(ctx,s.w,map[string]any{"session_id":s.id,"type":"listen","state":"start","mode":mode});err!=nil{return err}
  start:=time.Now()
  stamp:=func(k string){mark(fmt.Sprintf("%s_MS=%d",k,time.Since(start).Milliseconds()))}
@@ -118,6 +142,7 @@ func autoTurnCoreEventsMode(ctx context.Context,s *leonXSession,read autoPCMRead
   if e!=nil{errs<-e;return}
   b:=make([]byte,1920); pcm:=make([]int16,960); packet:=make([]byte,1275)
   next:=time.Now()
+  detector:=autoAckSpeechEnd{}
   endInput:=func()error{
    if !explicitEnd{return nil}
    e:=leonXJSON(ctx,s.w,map[string]any{"session_id":s.id,"type":"listen","state":"stop"})
@@ -142,6 +167,12 @@ func autoTurnCoreEventsMode(ctx context.Context,s *leonXSession,read autoPCMRead
    if !allowed(){errs<-errors.New("muted");return}
    if e2=s.w.Write(ctx,websocket.MessageBinary,packet[:z]);e2!=nil{errs<-e2;return}
    next=time.Now().Add(60*time.Millisecond)
+   if explicitEnd{
+    if done,reason:=detector.accept(pcm);done{
+     mark("INPUT_END_"+strings.ToUpper(reason))
+     errs<-endInput();return
+    }
+   }
    if e==io.ErrUnexpectedEOF{errs<-endInput();return}
   }
   errs<-endInput() // explicitly finish the bounded manual one-turn input

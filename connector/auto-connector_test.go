@@ -654,3 +654,91 @@ func TestAutoAckManualStopCompletesDelayedBackend(t *testing.T){
  if !released||written!=5*2880*4{t.Fatalf("missing release or PCM: %v %d",released,written)}
  if !strings.Contains(strings.Join(marks,","),"INPUT_STOP_SENT"){t.Fatalf("no explicit stop marker: %v",marks)}
 }
+
+
+func TestAutoAckSpeechEndPolicy(t *testing.T){
+ loud:=make([]int16,960)
+ for i:=range loud{loud[i]=1500}
+ quiet:=make([]int16,960)
+ t.Run("short_speech_ends_early_after_quiet_tail",func(t *testing.T){
+  d:=autoAckSpeechEnd{}
+  for i:=0;i<10;i++{if done,_:=d.accept(loud);done{t.Fatal("premature")}}
+  for i:=10;i<autoAckMinFrames-1;i++{if done,_:=d.accept(quiet);done{t.Fatal("early stop")}}
+  if done,reason:=d.accept(quiet);!done||reason!="silence"{t.Fatalf("got %v %q",done,reason)}
+ })
+ t.Run("silent_fallback_unchanged",func(t *testing.T){
+  d:=autoAckSpeechEnd{}
+  for i:=1;i<autoAckInputMax;i++{if done,_:=d.accept(quiet);done{t.Fatalf("premature at %d",i)}}
+  if done,reason:=d.accept(quiet);!done||reason!="fallback"{t.Fatalf("got %v %q",done,reason)}
+ })
+ t.Run("pause_shorter_than_quiet_tail_does_not_cut",func(t *testing.T){
+  d:=autoAckSpeechEnd{}
+  for i:=0;i<25;i++{d.accept(loud)}
+  for i:=0;i<autoAckQuietFrames-1;i++{if done,_:=d.accept(quiet);done{t.Fatal("cut in a pause")}}
+  if done,_:=d.accept(loud);done{t.Fatal("cut as speech resumed")}
+  for i:=0;i<autoAckQuietFrames-1;i++{if done,_:=d.accept(quiet);done{t.Fatal("short pause")}}
+  if done,reason:=d.accept(quiet);!done||reason!="silence"{t.Fatalf("got %v %q",done,reason)}
+ })
+ t.Run("sustained_speech_extends_beyond_7_seconds_then_caps",func(t *testing.T){
+  d:=autoAckSpeechEnd{}
+  for i:=1;i<autoAckHardMax;i++{if done,_:=d.accept(loud);done{t.Fatalf("cut at %d",i)}}
+  if done,reason:=d.accept(loud);!done||reason!="ceiling"{t.Fatalf("got %v %q",done,reason)}
+ })
+ t.Run("subthreshold_voice_falls_back_instead_of_waiting_forever",func(t *testing.T){
+  d:=autoAckSpeechEnd{}
+  for i:=range loud{loud[i]=200}
+  for i:=1;i<autoAckInputMax;i++{if done,_:=d.accept(loud);done{t.Fatal("too soon")}}
+  if done,reason:=d.accept(loud);!done||reason!="fallback"{t.Fatalf("got %v %q",done,reason)}
+ })
+}
+
+func TestAutoAckSilenceEndTriggersLiveProtocolResponse(t *testing.T){
+ frames:=leonXFixture(t)
+ done:=make(chan error,1)
+ srv:=httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter,r *http.Request){
+  done<-func()error{
+   w,e:=websocket.Accept(rw,r,nil);if e!=nil{return e};defer w.CloseNow()
+   ctx,cancel:=context.WithTimeout(r.Context(),8*time.Second);defer cancel()
+   if _,_,e=w.Read(ctx);e!=nil{return e}
+   if e=leonXJSON(ctx,w,map[string]any{"type":"hello","session_id":"fixture","audio_params":map[string]any{"sample_rate":16000}});e!=nil{return e}
+   k,b,e:=w.Read(ctx)
+   var msg map[string]any
+   if e!=nil||k!=websocket.MessageText||json.Unmarshal(b,&msg)!=nil||msg["mode"]!="manual"||msg["state"]!="start"{return fmt.Errorf("missing manual listen")}
+   n:=0
+   for{
+    k,b,e=w.Read(ctx);if e!=nil{return e}
+    if k==websocket.MessageBinary{if len(b)==0{return fmt.Errorf("empty PCM packet")};n++;continue}
+    if json.Unmarshal(b,&msg)!=nil||msg["state"]!="stop"||msg["type"]!="listen" {return fmt.Errorf("unexpected manual event")}
+    if n!=autoAckMinFrames{return fmt.Errorf("first stop after %d packets, expected %d",n,autoAckMinFrames)}
+    break
+   }
+   for _,m:=range []map[string]any{{"type":"stt","text":"fixture"},{"type":"tts","state":"start"},{"type":"tts","state":"sentence_start","text":"fixture response"}}{
+    if e=leonXJSON(ctx,w,m);e!=nil{return e}
+   }
+   for _,p:=range frames{if e=w.Write(ctx,websocket.MessageBinary,p);e!=nil{return e}}
+   return leonXJSON(ctx,w,map[string]any{"type":"tts","state":"stop"})
+  }()
+ }))
+ defer srv.Close()
+ ctx,cancel:=context.WithTimeout(context.Background(),9*time.Second);defer cancel()
+ session,e:=leonXOpenSession(ctx,leonXConfig{URL:"ws"+strings.TrimPrefix(srv.URL,"http"),Token:"fixture",MAC:"fixture",UUID:"fixture"})
+ if e!=nil{t.Fatal(e)};defer session.Close()
+ calls:=0;released:=false;written:=0;var marks []string
+ e=autoTurnWithAcknowledgedIO(ctx,session,
+  func(_ context.Context,b []byte)(int,error){
+   calls++;clear(b)
+   if calls<=10{for i:=0;i<len(b);i+=2{binary.LittleEndian.PutUint16(b[i:],1500)}}
+   return len(b),nil
+  },
+  func(_ context.Context,b []byte)(int,error){if !released{return 0,fmt.Errorf("played before release")};written+=len(b);return len(b),nil},
+  func(context.Context)error{released=true;return nil},
+  func()bool{return true},
+  func(k string){marks=append(marks,k)})
+ if e!=nil{t.Fatal(e)}
+ if e=<-done;e!=nil{t.Fatal(e)}
+ if !released||written!=5*2880*4{t.Fatalf("source not released or wrong PCM: released=%v written=%d",released,written)}
+ all:=strings.Join(marks,",")
+ for _,want:=range []string{"INPUT_END_SILENCE","INPUT_STOP_SENT","SOURCE_RELEASE_ACK"}{
+  if !strings.Contains(all,want){t.Fatalf("missing %s: %v",want,marks)}
+ }
+}
