@@ -492,4 +492,15 @@ func runAuto()error{
  fmt.Fprintln(os.Stderr,"JACOB_AUTO_ON_DEVICE_TURN=complete")
  return nil
 }
-func main(){if runAuto()!=nil{fmt.Fprintln(os.Stderr,"JACOB_AUTO_CONNECTOR_ERROR");os.Exit(1)}}
+func main(){
+ var err error
+ if len(os.Args)>=2&&os.Args[1]=="--auto-device-dialogue"{
+  err=runDeviceDialogue()
+ }else{
+  err=runAuto()
+ }
+ if err!=nil{
+  fmt.Fprintln(os.Stderr,"JACOB_AUTO_CONNECTOR_ERROR:",err)
+  os.Exit(1)
+ }
+}
