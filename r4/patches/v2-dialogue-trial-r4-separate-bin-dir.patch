@@ -1,0 +1,11 @@
+--- a/experiments/alice-mini2/jacob-independent/v2-dialogue-trial-r4.sh
++++ b/experiments/alice-mini2/jacob-independent/v2-dialogue-trial-r4.sh
+@@ -9,8 +9,8 @@
+ [ -d "$stage" ] && [ ! -L "$stage" ]
+ d="$stage/v2-dialogue-trial-r4"
+ q=/system/vendor/quasar/q
+-bin_dir="$stage/v2-binaries"
++bin_dir="$stage/v2-binaries-r4"
+ connector="$bin_dir/jacob-auto-connector-arm"
+ gpio=/sys/class/gpio/gpio414/value
+ root=/system/vendor/quasar
