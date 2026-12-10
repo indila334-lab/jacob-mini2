@@ -18,6 +18,6 @@ jobs:
       - name: Run five no-hardware ALSA stage and jitter checks
         run: |
           set -euo pipefail
-          python3 experiments/alice-mini2/jacob-independent/r4-playback-bench/bench.py \
+          python3 r4-playback-bench/bench.py \
             | tee /tmp/r4-playback-bench.log
           grep -Fx R4_HOST_BENCH_5_OF_5_PASS /tmp/r4-playback-bench.log
