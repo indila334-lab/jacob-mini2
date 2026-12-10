@@ -63,6 +63,7 @@ class Stage(unittest.TestCase):
             'mv "$new_bin" "$fix"','mv "$new_ctl" "$ctl"',
             'trap rollback EXIT','R4DIAG_GOEARLY_OLD_ONE_TURN_ARCHIVED'):
             self.assertIn(k,script)
+        self.assertIn('if [ -d "$saved" ] && [ ! -e "$trial" ]; then mv "$saved" "$trial" || true; fi',script)
         self.assertIn(".before-goearly-20261211",script)
         self.assertIn(".goearly-20261211.new",script)
         self.assertNotIn(".before-rawdiag-20261210",script)
