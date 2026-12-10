@@ -1,0 +1,52 @@
+# R2 / R3 / R4 / R4diag: comparison of successful voice path and failed Go stage
+
+Created 2026-12-11 UTC. This file documents source-level findings, not remote device observations. No private credentials, user audio, network details or full private controller sources are reproduced.
+
+## Evidence checked
+
+Existing original (unchanged) controller sources in the owner's legacy repo:
+- `v2-live-trial-explicit-stop-r2.sh` (Git blob `c42fd06afba2af17c1e257c9598c8340b7e283e2`).
+- `v2-live-trial-explicit-stop-r3.sh` (Git blob `5fb4c1834b7c7f8e0bf976e1cc8250d848c9971b`).
+- `v2-dialogue-trial-r4.sh` (Git blob `b7a4a734339515eb73554fe18c568a2d977b65fa`).
+- `run-v2-dialogue-r4-from-termux.sh` (Git blob `82c8c8b0c66878a2e1aad32ba2737c7c19e8354e`).
+- Original R4diag first capture Rust source (blob `dbded244e8574c4a33c89182af517d8a10f343c6`).
+
+Public Jacob baseline Go source on commit `5ced009d9f367b2587e3f3c73dc8be3c7cc68725`:
+- `connector/auto-connector.go` blob `54f3f5a532215dd562a4fe028bc8409caed20b13`
+- `connector/device-dialogue.go` blob `4a0c148c9e5a3d16e83bd4729b0a3e1602c81ced`
+
+New Go source on successful ARM build commit `6d937a3b867f10f6a6bdde7f773aeb9428abf277`:
+- `connector/auto-connector.go` blob `13bbed594389668bb21c62067a7ce9caeecb2b6a`
+- `connector/device-dialogue.go` blob `1cac5541ce62a7b6af7ca432a0d19d492ebdb652`
+
+Release and stage:
+- Go connector new sha256 `1cbebd6cf60cdfb9da0b4391da690d90bf3cff2e8be850cb97bc36fd61c0e387`.
+- Current raw-vs-VQE second capture staged sha256 `d31f1bc0050df2bb74435a69d378f35a04fcce8b89e35ddd2097ccf3d8a478b3`.
+- Current proposed minimal stage-only installer Git blob `f1e78bd17d8305712f6d7cdc01565219cc2d539c`; offline CI 12/12 passed, **physical stage preflight failed**.
+- Previous stricter version also failed remote preflight. Both returned BEFORE downloading/modifying anything on Mini2 after local verification and SSH remote status.
+
+## Correct comparison: runtime safeguards versus *new installer* checks
+
+### R2 / R3 runtime safeguards, real source
+
+Their controllers verify existing self-test, earlier successfully restored trials, guardian/launcher, stock config and stock processes, hardware microphone unmuted, no simultaneous capture lock, available RAM/tmpfs, exact binary SHA256s, and full stock restoration after any trial. R4 inherits the same preflight/restore structure and adds a separately SHA-pinned follow-up binary plus a two-turn completion receipt. These **runtime safety features must NOT be removed**.
+
+### Changes in the new Go build, compared to first successful speech
+
+Original Go awaited cloud `tts.start` to stop/release the first source, causing first Rust source queue to fill if the backend did not reply quickly. New Go signals `input_end` only after successful `listen.stop` write, and the turn owner then releases the source with the existing ACK. `sync.Once` makes release idempotent. Playback's ALSA player is created only on actual backend `tts.start` and only after source release. The websocket remains the SAME session across both turns. No changes were made to original Rust first capture, old R2/R3/R4 controllers, the current raw-level follow-up ELF or stock Alice. Tests including a delayed backend, a failed release receipt and two-turn response passed in public ARM Go CI [48670542269](https://github.com/indila334-lab/jacob-mini2/actions/runs/48670542269).
+
+**Therefore: the new Go code is not responsible for the installer failing, because the new executable never reached the device.** The previous `stream queue full` incident is plausibly fixed by this Go change but the fix has **not** been validated physically.
+
+### Actual staging failure
+
+User ran the original and the reduced R4diag Go staging script. Both printed local release SHA validation, phone verification, SSH remote verification and stock-running, then `R4DIAG_*_ERROR=remote_preflight_not_safe`. These lines are from the stage installer, not the underlying runtime controller. The failed compound remote predicate checked many things beyond the original R2/R3 *runtime* preflight, including exact assumed remote binary locations/hashes, state of an archived previous trial, and unique backup paths.
+
+**The first reduction was incomplete and overclaimed:** it removed strict last-log/extra previous-run gates but left other independent staging predicates. Original R2/R3 runtime preflight is NOT identical to the new Go stage preflight, and it was wrong to describe them as the same protection profile.
+
+From the text alone, the exact remote condition cannot be established. In particular, `R4DIAG_STOCK_RUNNING` rules in stock processes at the time of the *phone's own verification*, but **does not** prove the SHA of `v2-binaries-r4diag/jacob-auto-connector-arm`, the distinct `v2-binaries-r4/jacob-auto-connector-arm`, or presence of all expected R4diag backups. A controller-log `RESTORE=confirmed` suggests but does not independently prove every other file predicate at the later stage time.
+
+**Do not disable the runtime stock/rollback/record/identity protection or guess the Go SHA.** Read these missing properties without modifying the device. The previously published `r4diag/go_earlyrelease_preflight_readonly.sh` at commit `6c9215ae3d40f7c3326b7935a7c45888ea1bf05d` is read-only and reports each of the 24 former predicates as PASS/FAIL; ignore flags corresponding only to intentionally removed extra old error text when evaluating the new streamlined stage. It discloses no file contents or stored secrets, only condition labels. After inspecting actual failed predicates, fix *the incorrect assumption* rather than bypass real device verification. Do not retry the same install before this read-only result.
+
+## Separate second-turn fix still pending
+
+Even if the new Go connection fixes first-turn capture queue overflow, the installed raw-vs-VQE follower has not produced a successful second question. Its physical measurement has never run to second turn after the Go queue failure. The separate XiaoZhi-style continuous-window study passed software tests but has **NOT** been installed.
