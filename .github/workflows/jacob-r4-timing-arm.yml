@@ -1,0 +1,54 @@
+name: Jacob R4 timing telemetry Go tests and ARMv7 candidate
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'connector/auto-connector.go'
+      - 'connector/auto-connector_test.go'
+      - 'connector/device-dialogue.go'
+      - 'connector/device-dialogue_test.go'
+      - '.github/workflows/jacob-r4-timing-arm.yml'
+permissions:
+  contents: read
+jobs:
+  test-and-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+      - name: Pinned Apache-2.0 adapter; test R4 marks, then cross-build isolated executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          upstream=c6abbdff4c680ba63192d15edd2d3f44bb50b0db
+          git init -q "$RUNNER_TEMP/quasar"
+          git -C "$RUNNER_TEMP/quasar" fetch --depth 1 https://github.com/skrashevich/quasar-bridge.git "$upstream"
+          git -C "$RUNNER_TEMP/quasar" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/quasar" rev-parse HEAD)" = "$upstream"
+          python3 connector/overlay/apply_overlay.py "$RUNNER_TEMP/quasar"
+          python3 connector/overlay/build_audio_connector.py "$RUNNER_TEMP/quasar" "$RUNNER_TEMP/adapter"
+          cp connector/auto-connector.go "$RUNNER_TEMP/adapter/main.go"
+          cp connector/auto-connector_test.go "$RUNNER_TEMP/adapter/auto-connector_test.go"
+          cp connector/device-dialogue.go "$RUNNER_TEMP/adapter/device-dialogue.go"
+          cp connector/device-dialogue_test.go "$RUNNER_TEMP/adapter/device-dialogue_test.go"
+          cp "$RUNNER_TEMP/quasar/LICENSE" "$RUNNER_TEMP/adapter/APACHE-2.0-UPSTREAM-LICENSE"
+          cd "$RUNNER_TEMP/adapter"
+          go mod tidy
+          go test -count=1 -run 'TestAutoAcknowledgedIOWaitsForExternalRelease|TestDeviceSourceReleasePrecedesPlayback|TestAutoContextSourceTwoTurnsOneConnection|TestAutoDialogueDrainErrorStops' -v ./... | tee "$RUNNER_TEMP/r4-timing-test.log"
+          grep -F 'PASS' "$RUNNER_TEMP/r4-timing-test.log"
+          mkdir -p "$GITHUB_WORKSPACE/r4-timing-output"
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -trimpath -ldflags="-s -w" -o "$GITHUB_WORKSPACE/r4-timing-output/jacob-r4-timing-connector-armv7" .
+          file "$GITHUB_WORKSPACE/r4-timing-output/jacob-r4-timing-connector-armv7" | grep ARM
+          (cd "$GITHUB_WORKSPACE/r4-timing-output" && sha256sum jacob-r4-timing-connector-armv7 > SHA256SUMS)
+          cp "$RUNNER_TEMP/adapter/APACHE-2.0-UPSTREAM-LICENSE" "$GITHUB_WORKSPACE/r4-timing-output/"
+          echo R4_TIMING_GO_TESTS_AND_ARM_BUILD_PASS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jacob-r4-timing-connector-armv7-diagnostic-not-installed
+          path: r4-timing-output
+          if-no-files-found: error
+          retention-days: 7
