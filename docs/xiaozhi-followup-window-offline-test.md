@@ -24,6 +24,16 @@
 - `followup/build-followup-capture.sh`: opt-in only `JACOB_XIAOZHI_WINDOW_STUDY=1`, cannot combine with raw-level overlay. Its default build and currently deployed binary stay identical.
 - CI: `.github/workflows/test-xiaozhi-followup-window-offline.yml` for policy only; `.github/workflows/build-xiaozhi-followup-window-offline.yml` for host+ARM materialization. Check Actions conclusions before reporting successful build.
 
+## Bench outcome: PASS (2026-12-10 23:08 UTC)
+
+Public GitHub Actions **[48669123024](https://github.com/indila334-lab/jacob-mini2/actions/runs/48669123024) SUCCESS**:
+
+- 8 exact-source/non-deployed overlay checks passed in Python; 14 standalone Rust policy tests passed, including quiet input, silence, physical mute at startup/after warmup/during streaming, late pre-write mute, max duration and session token preservation.
+- The **actual opt-in materialized follow-up Rust source** compiled and passed its **18 Rust binary/unit tests**, and its experimental ARMv7hf ELF passed the glibc ABI audit (`JACOB_PULSAR_ARMHF_ABI_OK (2,18)`), artifact upload succeeded.
+- Artifact: **[jacob-r4diag-xiaozhi-window-offline-armhf](https://github.com/indila334-lab/jacob-mini2/actions/runs/48669123024/artifacts/16466147049)**; uploaded ZIP digest `sha256:a633e646c8efa725577361cc658565a4db4819848b4b970bc512e20d293631d6`. This is a **CI artifact, not a released or installed version**.
+- This test uses `JACOB_XIAOZHI_WINDOW_STUDY=1` only in CI build. Default and prior releases remain unaltered. Hardware Mini 2 did **not** run this mode, cube not connected.
+- Caveat: server-side response to silence/noise cannot be validated by purely local tests. Host policy distinguishes `forward` from `recognized speech`; the real backend might still transcribe environmental noise. The already-installed `raw-vs-VQE` diagnostic is important because bypassing the gate will not repair an inaudible post-VQE waveform.
+
 ## Privacy and limits
 
 **This is NOT equivalent to VAD:** a continuous listening window forwards background sounds/silence to XiaoZhi while active. This requires explicit local activation, no infinite retries, bounded duration, hardware microphone mute obeyed before capture and before every pipe write, a preserved source-release ACK and automatic return to stock after the two-turn experiment. Synthetic model tests cannot validate cloud response or suppress unwanted cloud transcripts. An offline test proving silence does not locally mark speech **does not** prove the server will not respond to environmental noise; physical server test requires separate opt-in and rollback after reliable safety/build checks.
