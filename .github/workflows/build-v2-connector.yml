@@ -34,7 +34,7 @@ jobs:
           cp "$RUNNER_TEMP/quasar/LICENSE" "$RUNNER_TEMP/adapter/APACHE-2.0-UPSTREAM-LICENSE"
           cd "$RUNNER_TEMP/adapter"
           go mod tidy
-          go test -count=1 -run 'TestDevice|TestAutoAckSpeechEndPolicy|TestAutoAckSilenceEndTriggersLiveProtocolResponse|TestAutoAckManualStopCompletesDelayedBackend|TestAutoAcknowledgedIOWaitsForExternalRelease' -v ./...
+          go test -count=1 -run 'TestDevice|TestAutoDialogue|TestAutoAcknowledgedDialogueTwoTurns|TestAutoContextSourceTwoTurnsOneConnection|TestAutoAckSpeechEndPolicy|TestAutoAckSilenceEndTriggersLiveProtocolResponse|TestAutoAckManualStopCompletesDelayedBackend|TestAutoAcknowledgedIOWaitsForExternalRelease' -v ./...
           CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/jacob-auto-connector-arm" .
           file "$RUNNER_TEMP/jacob-auto-connector-arm"
           sha256sum "$RUNNER_TEMP/jacob-auto-connector-arm"
