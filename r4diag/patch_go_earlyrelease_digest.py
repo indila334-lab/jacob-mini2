@@ -51,7 +51,7 @@ def main(args):
     dst.write_bytes(new)
     dst.chmod(0o600)
     print("R4DIAG_GO_EARLYRELEASE_PIN_ONLY_GO=verified")
-    print("R4DIAG_GO_EARLYRELEASE_FIRST_CAPTURE_AND_FOLLOWUP_IGNORED=no")
+    print("R4DIAG_GO_EARLYRELEASE_FIRST_CAPTURE_AND_FOLLOWUP_UNCHANGED=yes")
     print("R4DIAG_GO_EARLYRELEASE_ORIGINAL_CONTROLLER_PRESERVED=yes")
 
 if __name__=="__main__":
