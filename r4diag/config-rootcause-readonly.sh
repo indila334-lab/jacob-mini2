@@ -5,7 +5,7 @@ set -eu
 [ "$#" -eq 1 ] || exit 2
 stage=$1
 case "$stage" in /dev/shm/jacob-frontend.*) ;; *) exit 2;; esac
-suffix=\${stage#/dev/shm/jacob-frontend.}
+suffix=${stage#/dev/shm/jacob-frontend.}
 case "$suffix" in ''|*[!A-Za-z0-9]*) exit 2;; esac
 trial="$stage/v2-dialogue-trial-r4diag"
 client="$trial/client.json"
