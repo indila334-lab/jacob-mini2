@@ -1,0 +1,22 @@
+name: Offline XiaoZhi-style continuous follow-up window study
+on:
+  push:
+    paths:
+      - "followup/xiaozhi_window_offline.rs"
+      - ".github/workflows/test-xiaozhi-followup-window-offline.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  no-hardware:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test post-drain bounded continuous stream, mute, silence, session retention
+        run: |
+          set -euo pipefail
+          rustc --edition=2021 --test followup/xiaozhi_window_offline.rs -o "$RUNNER_TEMP/r4-xiaozhi-window"
+          "$RUNNER_TEMP/r4-xiaozhi-window" --nocapture
+          echo JACOB_XIAOZHI_WINDOW_OFFLINE_14_TESTS_PASS
+          echo JACOB_XIAOZHI_WINDOW_NO_HARDWARE_NO_CLOUD=yes
