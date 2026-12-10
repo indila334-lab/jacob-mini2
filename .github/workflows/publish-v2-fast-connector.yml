@@ -1,0 +1,33 @@
+name: Publish tested adaptive V2 ARM connector
+on:
+  push:
+    paths:
+      - ".github/workflows/publish-v2-fast-connector.yml"
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Fetch and verify exact successful CI artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download 48513811169 --repo "$GITHUB_REPOSITORY" -n jacob-auto-connector-arm-v2-explicit-stop -D build-output
+          echo "f07d51348b265719fb8941c4c06e43b1a6e1161d0d939356824fd771e7bad5a3  build-output/jacob-auto-connector-arm" | sha256sum -c -
+          file build-output/jacob-auto-connector-arm
+      - name: Publish prerelease for optional bounded device test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=v2-connector-adaptive-stop-20261210
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "RELEASE_EXISTS=$tag"
+            exit 0
+          fi
+          gh release create "$tag" build-output/jacob-auto-connector-arm build-output/APACHE-2.0-UPSTREAM-LICENSE --repo "$GITHUB_REPOSITORY" --target db599727e114390b3954026d8e0e349ae09f4cb8 --title "Jacob V2 adaptive speech-end ARMv7 (experimental)" --notes "ARMv7 Go client, bounded adaptive silence stop, preserved 7.2 s no-voice fallback, up to 16.2 s continuous speech. Offline CI passed; no physical Mini 2 validation yet. SHA256: f07d51348b265719fb8941c4c06e43b1a6e1161d0d939356824fd771e7bad5a3. No firmware changes." --prerelease
