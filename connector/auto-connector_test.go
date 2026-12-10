@@ -689,7 +689,9 @@ func TestAutoAckFirstSourceReleasedOnManualStopBeforeBackendTTS(t *testing.T){
    written+=len(b);return len(b),nil
   },
   func(_ context.Context)error{
-   select{case <-stopObserved:default:return fmt.Errorf("source released before listen.stop")}
+   // Client must WRITE listen.stop first. The server may not yet have
+   // READ it: these happen on different goroutines, so do not assert an
+   // impossible receive-before-release ordering in the fixture.
    releaseCalls++;released=true;close(sourceReleased);return nil
   },
   func()bool{return true},
@@ -702,6 +704,9 @@ func TestAutoAckFirstSourceReleasedOnManualStopBeforeBackendTTS(t *testing.T){
   if !strings.Contains(joined,want){t.Fatalf("missing %s in %s",want,joined)}
  }
  if strings.Contains(joined,"SOURCE_RELEASE_TRIGGER_TTS_START"){t.Fatal("released only on TTS; deadlock possible")}
+ if strings.Index(joined,"INPUT_STOP_SENT")>strings.Index(joined,"SOURCE_RELEASE_TRIGGER_INPUT_END"){
+  t.Fatal("released before client finished sending listen.stop")
+ }
 }
 
 // Negative: release failure on the manual listen.stop boundary prevents
