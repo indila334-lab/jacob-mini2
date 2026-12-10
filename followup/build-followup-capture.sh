@@ -13,6 +13,13 @@ cp "$tmp/source/satellite/Cargo.lock" "$tmp/upstream.lock"
 cp "$here/jacob_followup_capture.rs" "$tmp/source/satellite/crates/pulsar-audio/src/bin/jacob_followup_capture.rs"
 mkdir -p "$tmp/source/satellite/crates/pulsar-audio/src/bin/jacob_followup_capture"
 cp "$here/followup_gate.rs" "$tmp/source/satellite/crates/pulsar-audio/src/bin/jacob_followup_capture/followup_gate.rs"
+# Separate opt-in XiaoZhi-style continuous second-turn STUDY. The default
+# binary and currently installed Mini2 firmware are never modified here.
+if [[ "${JACOB_XIAOZHI_WINDOW_STUDY:-0}" == "1" ]]; then
+  [[ "${JACOB_R4_RAW_LEVEL_DIAG:-0}" != "1" ]] || { echo "Two source overlays cannot be combined" >&2; exit 2; }
+  python3 "$here/xiaozhi_window_overlay.py" \
+    "$tmp/source/satellite/crates/pulsar-audio/src/bin/jacob_followup_capture.rs"
+fi
 # Opt-in R4diag diagnostic build only. Baseline release remains unchanged.
 if [[ "${JACOB_R4_RAW_LEVEL_DIAG:-0}" == "1" ]]; then
   python3 "$here/rawdiag_overlay.py" \
@@ -67,6 +74,10 @@ print("JACOB_PULSAR_ARMHF_ABI_OK",max(v))
 PY
 # Preserve corresponding sources, original license, extraction manifest and actual build recipe.
 cp "$here/materialize-source.sh" "$here/UPSTREAM_BLOBS.txt" "$here/build-followup-capture.sh" "$here/jacob_followup_capture.rs" "$here/followup_gate.rs" "$out/"
+if [[ "${JACOB_XIAOZHI_WINDOW_STUDY:-0}" == "1" ]]; then
+ cp "$here/xiaozhi_window_overlay.py" "$here/xiaozhi_window_offline.rs" "$out/"
+ cp "$tmp/source/satellite/crates/pulsar-audio/src/bin/jacob_followup_capture.rs" "$out/jacob_followup_capture_window_materialized.rs"
+fi
 cp "$tmp/source/LICENSE" "$out/LICENSE"
 tar -C "$tmp/source" --exclude=target -czf "$out/corresponding-source.tar.gz" LICENSE satellite
 (cd "$out" && sha256sum jacob_followup_capture corresponding-source.tar.gz > SHA256SUMS)
