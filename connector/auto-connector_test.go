@@ -550,6 +550,7 @@ func TestAutoAcknowledgedIOWaitsForExternalRelease(t *testing.T){
  var out bytes.Buffer
  ack:=false
  marked:=false
+ var stageMarks []string
  releaseErr:=errors.New("fixture release failure")
  e=autoTurnWithAcknowledgedIO(ctx,session,source,func(_ context.Context,b []byte)(int,error){
   select{case <-released:default:return 0,fmt.Errorf("playback began before source release")}
@@ -559,11 +560,28 @@ func TestAutoAcknowledgedIOWaitsForExternalRelease(t *testing.T){
   select{case <-released:default:return errors.New("sender not finished")}
   if fail{return releaseErr}
   if c.Err()!=nil{return c.Err()};ack=true;return nil
- },func()bool{return true},func(k string){if k=="SOURCE_RELEASE_ACK"{marked=true}})
+ },func()bool{return true},func(k string){stageMarks=append(stageMarks,k);if k=="SOURCE_RELEASE_ACK"{marked=true}})
  if fail{if !errors.Is(e,releaseErr)||out.Len()!=0||marked{t.Fatal(e,out.Len(),marked)};return}
  if e!=nil{t.Fatal(e)}
  if e=<-done;e!=nil{t.Fatal(e)}
  if out.Len()!=5*2880*4{t.Fatal("wrong PCM duration",out.Len())}
+ // The first stream packet may arrive while source release is still in
+ // progress; only the processed/write ordering is sequentially guaranteed.
+ for _,prefix:=range []string{"TTS_START_MS=","SENDER_JOINED_MS=","OUTPUT_READY_MS=","FIRST_PACKET_READ_MS=","FIRST_PACKET_HANDLED_MS=","FIRST_PCM_WRITTEN_MS=","FIRST_AUDIO_MS="}{
+  found:=false
+  for _,m:=range stageMarks{if strings.HasPrefix(m,prefix){found=true;break}}
+  if !found{t.Fatalf("missing R4 timing stage %s in %q",prefix,stageMarks)}
+ }
+ var previous int64=-1
+ for _,prefix:=range []string{"TTS_START_MS=","SENDER_JOINED_MS=","OUTPUT_READY_MS=","FIRST_PACKET_HANDLED_MS=","FIRST_PCM_WRITTEN_MS=","FIRST_AUDIO_MS="}{
+  var current int64=-1
+  for _,m:=range stageMarks{if strings.HasPrefix(m,prefix){
+   if _,err:=fmt.Sscanf(strings.TrimPrefix(m,prefix),"%d",&current);err!=nil{t.Fatal(err)}
+   break
+  }}
+  if current<previous{t.Fatalf("R4 timing markers went backwards: %s %d < %d",prefix,current,previous)}
+  previous=current
+ }
  })}
 }
 
