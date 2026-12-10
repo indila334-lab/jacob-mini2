@@ -17,10 +17,10 @@ The old standalone player `../local-playback/pcm-output.c` writes the same `ALSA
 From repository root:
 
 ```bash
-python3 experiments/alice-mini2/jacob-independent/r4-playback-bench/bench.py
+python3 r4-playback-bench/bench.py
 ```
 
-Local tool trial on Linux: 5/5 PASS, C compiled with `cc -O2 -Wall -Wextra -Werror`. Cases:
+Host CI will independently verify the five cases. C is compiled with `cc -O2 -Wall -Wextra -Werror`. Cases:
 
 1. One second of synthetic stereo S16LE 48kHz PCM: exact 192000 bytes reproduced by mock, `DRAIN_OK` then `PCM_PLAYBACK_DRAINED_FRAMES=48000` and clean exit.
 2. Empty PCM never opens ALSA and never claims drain.
