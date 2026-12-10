@@ -17,7 +17,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh run download 48516746367 --repo "$GITHUB_REPOSITORY" -n jacob-followup-capture-armhf-experimental -D followup-release
+          gh run download 48639000869 --repo "$GITHUB_REPOSITORY" -n jacob-followup-capture-armhf-experimental -D followup-release
           ( cd followup-release && sha256sum -c SHA256SUMS )
           sha256sum followup-release/jacob_followup_capture
           file followup-release/jacob_followup_capture
@@ -26,9 +26,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=v2-followup-capture-20261210
+          tag=v2-followup-capture-r4fix-20261210
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "RELEASE_EXISTS=$tag"
             exit 0
           fi
-          gh release create "$tag" followup-release/jacob_followup_capture followup-release/SHA256SUMS followup-release/LICENSE followup-release/corresponding-source.tar.gz --repo "$GITHUB_REPOSITORY" --target main --title "Jacob experimental wake-free follow-up capture ARMv7hf" --notes "AGPL-3.0 source and compiled ARMv7hf ELF. Build CI 48516746367 passed; this is NOT a complete installer or a physical Mini 2 validation. Starts without requiring a second wake word only when a guarded external owner already released playback. Default idle 30 sec, 512-sample pre-roll, source ACK." --prerelease
+          gh release create "$tag" followup-release/jacob_followup_capture followup-release/SHA256SUMS followup-release/LICENSE followup-release/corresponding-source.tar.gz --repo "$GITHUB_REPOSITORY" --target main --title "Jacob R4diag follow-up speech sensitivity and optional wake recovery ARMv7hf" --notes "AGPL-3.0 corresponding-source and ARMv7hf ELF. Build CI 48639000869 passed. Gate 2x ambient with 3-frame onset, optional wake-word fallback if speech gate misses voice, and count-only idle diagnostics. This is NOT a complete installer and NOT yet physically validated on Mini2. Use only a separate guarded R4diag follow-up trial; preserve original stock and prior binaries." --prerelease
