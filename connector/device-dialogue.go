@@ -199,10 +199,16 @@ func runDeviceDialogue()error{
             e=autoTurnWithAcknowledgedIO(ctx,session,read,
                 func(c context.Context,b []byte)(int,error){return player.write(c,b)},
                 func(c context.Context)error{
+                    started:=time.Now()
+                    mark("SOURCE_RELEASE_BEGIN")
                     if e:=source.release(c);e!=nil{return e}
+                    mark(fmt.Sprintf("SOURCE_RELEASE_DURATION_MS=%d",time.Since(started).Milliseconds()))
+                    started=time.Now()
+                    mark("PLAYER_START_BEGIN")
                     p,err:=devicePlayerStart(ctx,playerBin)
                     if err!=nil{return err}
                     player=p
+                    mark(fmt.Sprintf("PLAYER_START_DURATION_MS=%d",time.Since(started).Milliseconds()))
                     return nil
                 },allowed,func(k string){mark(k)})
             if e!=nil{return e}
