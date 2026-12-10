@@ -1,0 +1,37 @@
+name: Publish tested Jacob R4 two-turn connector
+on:
+  push:
+    paths:
+      - ".github/workflows/publish-dialogue-connector.yml"
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Fetch and verify exact tested ARMv7 Go artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p r4-connector
+          gh run download 48518511008 --repo "$GITHUB_REPOSITORY" -n jacob-auto-connector-arm-v2-explicit-stop -D r4-connector
+          test -f r4-connector/jacob-auto-connector-arm
+          test -f r4-connector/APACHE-2.0-UPSTREAM-LICENSE
+          printf '%s  %s\n' '22f826af996329618343679c28e17ba98ca73283123dd465cdfe5ede08e92af5' 'r4-connector/jacob-auto-connector-arm' | sha256sum -c -
+          file r4-connector/jacob-auto-connector-arm
+          ( cd r4-connector && sha256sum jacob-auto-connector-arm APACHE-2.0-UPSTREAM-LICENSE > SHA256SUMS )
+      - name: Publish isolated experimental R4 connector release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=v2-dialogue-connector-20261210
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "RELEASE_EXISTS=$tag"
+            exit 0
+          fi
+          gh release create "$tag" r4-connector/jacob-auto-connector-arm r4-connector/SHA256SUMS r4-connector/APACHE-2.0-UPSTREAM-LICENSE --repo "$GITHUB_REPOSITORY" --target main --title "Jacob experimental R4 two-turn device connector ARMv7" --notes "Tested cross-compiled Go ARMv7 connector from Actions run 48518511008. SHA256: 22f826af996329618343679c28e17ba98ca73283123dd465cdfe5ede08e92af5. Includes two-turn device-dialogue.go for source release, playback drain, and next-turn wake-free capture. Experimental binary only; not a device installer or confirmation of physical Mini 2 testing. Matching corresponding source in this public repository at connector/." --prerelease
