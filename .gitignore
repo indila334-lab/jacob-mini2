@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.env
+.env.*
+*.pem
+*.key
+client.json
+*.wav
+*.pcm
+build/
+dist/
