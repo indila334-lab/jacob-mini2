@@ -1,0 +1,26 @@
+name: Verify R4diag read-only preflight checker
+on:
+  push:
+    paths:
+      - "r4diag/go_earlyrelease_preflight_readonly.sh"
+      - ".github/workflows/test-r4diag-go-preflight-readonly.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate read-only 24 predicate checker without any device access
+        run: |
+          set -euo pipefail
+          f=r4diag/go_earlyrelease_preflight_readonly.sh
+          bash -n "$f"
+          test "$(grep -c '^check ' "$f")" = 24
+          grep -Fq 'R4DIAG_GOEARLY_FAILURE_COUNT=' "$f"
+          grep -Fq 'R4DIAG_GOEARLY_PREFLIGHT=blocked_no_changes' "$f"
+          grep -Fq -- '--check-only' "$f"
+          ! grep -Eq '(^|[;[:space:]])(rm|mv|cp|chmod|chown|reboot|kill|systemctl|curl|wget|git[[:space:]]+push)([[:space:]]|$)' "$f"
+          echo R4DIAG_GOEARLY_DIAG_HOST_STATIC_PASS
