@@ -13,6 +13,12 @@ cp "$tmp/source/satellite/Cargo.lock" "$tmp/upstream.lock"
 cp "$here/jacob_followup_capture.rs" "$tmp/source/satellite/crates/pulsar-audio/src/bin/jacob_followup_capture.rs"
 mkdir -p "$tmp/source/satellite/crates/pulsar-audio/src/bin/jacob_followup_capture"
 cp "$here/followup_gate.rs" "$tmp/source/satellite/crates/pulsar-audio/src/bin/jacob_followup_capture/followup_gate.rs"
+# Opt-in R4diag diagnostic build only. Baseline release remains unchanged.
+if [[ "${JACOB_R4_RAW_LEVEL_DIAG:-0}" == "1" ]]; then
+  python3 "$here/rawdiag_overlay.py" \
+    "$tmp/source/satellite/crates/pulsar-audio/src/frontend.rs" \
+    "$tmp/source/satellite/crates/pulsar-audio/src/bin/jacob_followup_capture.rs"
+fi
 cd "$tmp/source/satellite"
 rustc --version
 cargo --version
