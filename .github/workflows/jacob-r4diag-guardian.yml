@@ -21,6 +21,9 @@ jobs:
           bash -n r4diag/install_guardian_from_termux.sh
           sh -n r4diag/config-permissions-probe.sh
           sh -n r4diag/config-rootcause-readonly.sh
+          sh -n r4diag/controller-lifecycle-probe.sh
+          python3 r4diag/test_controller_lifecycle.py | tee /tmp/r4diag-lifecycle.log
+          grep -Fx R4DIAG_LIFECYCLE_FIXTURES_4_OF_4_PASS /tmp/r4diag-lifecycle.log
           python3 r4diag/test_client_metadata.py | tee /tmp/r4diag-client-metadata.log
           grep -Fx R4DIAG_ACTUAL_CLIENT_FIXTURES_4_OF_4_PASS /tmp/r4diag-client-metadata.log
           python3 r4diag/test_guardian.py | tee /tmp/r4diag-guardian.log
