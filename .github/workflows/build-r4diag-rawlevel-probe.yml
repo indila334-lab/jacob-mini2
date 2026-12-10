@@ -1,0 +1,50 @@
+name: Build R4diag raw microphone versus VQE numeric-only probe
+on:
+  push:
+    paths:
+      - "followup/rawdiag_overlay.py"
+      - "followup/build-followup-capture.sh"
+      - ".github/workflows/build-r4diag-rawlevel-probe.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Confirm pinned source and non-recording overlay syntax
+        run: |
+          set -euo pipefail
+          python3 -m py_compile followup/rawdiag_overlay.py
+          bash -n followup/build-followup-capture.sh
+          test "$(git hash-object followup/jacob_followup_capture.rs)" = "0725a247926eadbdba7d9253553fef09ef7fcd92"
+          echo R4_RAW_LEVEL_SOURCE_AND_OVERLAY_SYNTAX_PASS
+      - name: Install pinned ARMv7hf build tools
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.99.1 --profile minimal --target armv7-unknown-linux-gnueabihf
+          rustup override set 1.99.1
+          cargo install cargo-zigbuild --version 0.24.0 --locked
+          python3 -m venv "$RUNNER_TEMP/jacob-zig"
+          "$RUNNER_TEMP/jacob-zig/bin/pip" install ziglang==0.14.1
+          zig_path=$("$RUNNER_TEMP/jacob-zig/bin/python" -c 'import pathlib, ziglang; print(pathlib.Path(ziglang.__file__).parent / "zig")')
+          test "$("$zig_path" version)" = 0.14.1
+          echo "CARGO_ZIGBUILD_ZIG_PATH=$zig_path" >> "$GITHUB_ENV"
+          echo "CARGO_ZIGBUILD_PYTHON_PATH=/nonexistent/python3" >> "$GITHUB_ENV"
+      - name: Apply exact-pin R4 diagnostic overlay and run Rust tests and ARM build
+        run: |
+          set -euo pipefail
+          JACOB_R4_RAW_LEVEL_DIAG=1 bash followup/build-followup-capture.sh "$RUNNER_TEMP/r4raw"
+          ( cd "$RUNNER_TEMP/r4raw" && sha256sum -c SHA256SUMS )
+          mkdir -p r4raw-build
+          cp "$RUNNER_TEMP/r4raw/"{jacob_followup_capture,SHA256SUMS,LICENSE,corresponding-source.tar.gz} r4raw-build/
+          sha256sum r4raw-build/jacob_followup_capture
+          echo R4_RAW_LEVEL_ARMHF_BUILD_ABI_VERIFIED
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jacob-r4diag-raw-and-vqe-levels-armhf
+          path: r4raw-build/
+          retention-days: 7
+          if-no-files-found: error
