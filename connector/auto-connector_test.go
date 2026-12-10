@@ -638,6 +638,7 @@ func TestAutoAckFirstSourceReleasedOnManualStopBeforeBackendTTS(t *testing.T){
  done:=make(chan error,1)
  stopObserved:=make(chan struct{})
  sourceReleased:=make(chan struct{})
+ playerStarted:=make(chan struct{})
  srv:=httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter,r *http.Request){
   done<-func()error{
    w,e:=websocket.Accept(rw,r,nil);if e!=nil{return e};defer w.CloseNow()
@@ -661,6 +662,7 @@ func TestAutoAckFirstSourceReleasedOnManualStopBeforeBackendTTS(t *testing.T){
    }
    // Explicitly refuse cloud reply until source is released.
    select{case <-sourceReleased:case <-ctx.Done():return fmt.Errorf("capture not released after listen.stop")}
+   select{case <-playerStarted:return fmt.Errorf("ALSA player started before backend TTS");default:}
    for _,m:=range []map[string]any{
     {"type":"stt","text":"fixture"},
     {"type":"tts","state":"start"},
@@ -678,14 +680,15 @@ func TestAutoAckFirstSourceReleasedOnManualStopBeforeBackendTTS(t *testing.T){
  if e!=nil{t.Fatal(e)};defer session.Close()
  released:=false
  releaseCalls:=0
+ playerStarts:=0
  written:=0
  marks:=[]string{}
  var marksMu sync.Mutex
  mark:=func(x string){marksMu.Lock();marks=append(marks,x);marksMu.Unlock()}
- e=autoTurnWithAcknowledgedIO(ctx,session,
+ e=autoTurnWithSeparatePlayerStart(ctx,session,
   func(_ context.Context,b []byte)(int,error){clear(b);return len(b),nil},
   func(_ context.Context,b []byte)(int,error){
-   if !released{return 0,fmt.Errorf("PCM playback before capture ACK")}
+   if !released||playerStarts!=1{return 0,fmt.Errorf("PCM playback before capture ACK / TTS start")}
    written+=len(b);return len(b),nil
   },
   func(_ context.Context)error{
@@ -694,11 +697,16 @@ func TestAutoAckFirstSourceReleasedOnManualStopBeforeBackendTTS(t *testing.T){
    // impossible receive-before-release ordering in the fixture.
    releaseCalls++;released=true;close(sourceReleased);return nil
   },
+  func(context.Context)error{
+   playerStarts++;close(playerStarted);return nil
+  },
   func()bool{return true},
   mark)
  if e!=nil{t.Fatal(e)}
  if e=<-done;e!=nil{t.Fatal(e)}
- if releaseCalls!=1||written!=5*2880*4{t.Fatalf("release %d, output %d",releaseCalls,written)}
+ if releaseCalls!=1||playerStarts!=1||written!=5*2880*4{
+  t.Fatalf("release %d, playerStarts %d, output %d",releaseCalls,playerStarts,written)
+ }
  marksMu.Lock();joined:=strings.Join(marks,",");marksMu.Unlock()
  for _,want:=range []string{"INPUT_STOP_SENT","SOURCE_RELEASE_TRIGGER_INPUT_END","SOURCE_RELEASE_ACK","TTS_START_MS="}{
   if !strings.Contains(joined,want){t.Fatalf("missing %s in %s",want,joined)}
