@@ -6,7 +6,7 @@ const ABS_MIN: u64 = 12;
 const START_STREAK: usize = 3;
 
 pub fn mean_threshold(levels: [u64;FRAME_COUNT]) -> u64 {
-    levels.iter().sum::<u64>() / FRAME_COUNT as u64 * 2.max(1) // 2x as installed
+    (levels.iter().sum::<u64>() / FRAME_COUNT as u64).saturating_mul(2).max(ABS_MIN)
 }
 pub fn median_threshold(mut levels: [u64;FRAME_COUNT]) -> u64 {
     levels.sort_unstable();
