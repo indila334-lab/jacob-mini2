@@ -1,0 +1,22 @@
+name: R4diag robust baseline vs mean offline study
+on:
+  push:
+    paths:
+      - "followup/gate_median_study.rs"
+      - ".github/workflows/test-r4diag-median-study.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test synthetic spike, speech and non-speech median controls
+        run: |
+          set -euo pipefail
+          rustc --edition=2021 --test followup/gate_median_study.rs -o "$RUNNER_TEMP/r4-median-study"
+          "$RUNNER_TEMP/r4-median-study" --nocapture
+          echo R4_MEDIAN_OFFLINE_STUDY_PASS
+          echo R4_MEDIAN_NO_PRODUCTION_GATE_CHANGE=yes
