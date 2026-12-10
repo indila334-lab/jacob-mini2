@@ -39,9 +39,9 @@ curl -fLsS --retry 2 --max-time 60 \
  -o "$tmp/connector.arm" || fail public_release_download
 [ "$(sha256sum "$tmp/connector.arm" | cut -d ' ' -f 1)" = "$newsha" ] || fail release_binary_sha
 curl -fLsS --retry 2 --max-time 40 \
- "https://raw.githubusercontent.com/indila334-lab/jacob-mini2/c46e5e948aa564c2389f01d2836967c19e61413a/r4diag/patch_go_earlyrelease_digest.py" \
+ "https://raw.githubusercontent.com/indila334-lab/jacob-mini2/0d5797864a0b2174faa494bac857aed5996981a1/r4diag/patch_go_earlyrelease_digest.py" \
  -o "$tmp/patch.py" || fail patcher_download
-[ "$(git hash-object "$tmp/patch.py")" = "18dcaf7070e34239a7da782896ec697d3321708f" ] || fail patcher_sha
+[ "$(git hash-object "$tmp/patch.py")" = "1a4864b60012802219b2cc98550393b4b5b0f05d" ] || fail patcher_sha
 echo R4DIAG_GOEARLY_PUBLIC_RELEASE_SHA_AND_PATCHER_VERIFIED
 bash "$home/r4diag-phone.sh" --verify || fail original_diag_not_valid
 # Only continue if the user's R4diag Termux runner is already the preserved
