@@ -1,0 +1,42 @@
+name: Publish pinned R4diag raw-versus-VQE numeric diagnostic ELF
+on:
+  push:
+    paths:
+      - ".github/workflows/publish-r4diag-rawlevel-probe.yml"
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Fetch and verify exact successful raw-level ARM artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run=48665817778
+          expected_head=d3f2d20d1a4bb5b8ee6be7b91ed7fe108382b632
+          test "$(gh run view "$run" -R "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)" = success
+          test "$(gh run view "$run" -R "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = "$expected_head"
+          gh run download "$run" -R "$GITHUB_REPOSITORY" -n jacob-r4diag-raw-and-vqe-levels-armhf -D arm-build
+          ( cd arm-build && sha256sum -c SHA256SUMS )
+          test -s arm-build/jacob_followup_capture
+          test -s arm-build/LICENSE
+          test -s arm-build/corresponding-source.tar.gz
+          sha256sum arm-build/jacob_followup_capture
+          echo R4_RAW_LEVEL_SOURCE_AND_ARM_ARTIFACT_VERIFIED
+      - name: Publish new R4diag-only raw versus VQE diagnostic prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=v2-followup-rawlevel-diag-20261210
+          if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "R4_RAW_LEVEL_RELEASE_ALREADY_EXISTS=$tag"
+            exit 0
+          fi
+          gh release create "$tag" arm-build/jacob_followup_capture arm-build/SHA256SUMS arm-build/LICENSE arm-build/corresponding-source.tar.gz -R "$GITHUB_REPOSITORY" --target d3f2d20d1a4bb5b8ee6be7b91ed7fe108382b632 --title "R4diag: physical mic and post-VQE aggregate-only capture diagnosis" --notes "AGPL-3.0 with exact corresponding source. ARMv7hf CI 48665817778 success. ONLY diagnostic level counts before and after VQE; retains previous speech gate, 16-frame actual mic READY receipt, 30s idle and existing source-release/stage safeguards. No raw speech recorded or uploaded. NOT a complete installer or proof of hardware function. Install only via a separate staged, SHA-pinned, rollback-preserving R4diag trial." --prerelease
+          echo R4_RAW_LEVEL_RELEASE_PUBLISHED
