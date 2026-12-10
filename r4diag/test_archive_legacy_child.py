@@ -20,7 +20,7 @@ def fake_stage():
     old.write_text('#!/bin/sh\nexit 0\n')
     old.chmod(0o700)
     wrong=base/'v2-dialogue-trial-r4diag.sh.before-detached-target-fix.sh'
-    wrong.write_text('#!/bin/sh\\n# JACOB_V2_INTERNAL=yes nohup setsid sh "$stage/v2-dialogue-trial-r4.sh" detached "$stage"\\n')
+    wrong.write_text('#!/bin/sh\n# JACOB_V2_INTERNAL=yes nohup setsid sh "$stage/v2-dialogue-trial-r4.sh" detached "$stage"\n')
     wrong.chmod(0o700)
     guard=base/'v2-guardian-r4diag.sh'
     guard.write_text('#!/bin/sh\n# GUARDIAN_STOCK_RESTORED=confirmed\n')
