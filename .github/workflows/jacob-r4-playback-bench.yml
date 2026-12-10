@@ -4,8 +4,8 @@ on:
   push:
     branches: [main]
     paths:
-      - 'experiments/alice-mini2/jacob-independent/r4-playback-bench/**'
-      - 'experiments/alice-mini2/jacob-independent/local-playback/pcm-output.c'
+      - 'r4-playback-bench/**'
+      - 'local-playback/pcm-output.c'
       - '.github/workflows/jacob-r4-playback-bench.yml'
 permissions:
   contents: read
@@ -15,9 +15,12 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - name: Run five no-hardware ALSA stage and jitter checks
+      - name: Run 5 stage and 8 jitter-buffer mock ALSA checks
         run: |
           set -euo pipefail
           python3 r4-playback-bench/bench.py \
             | tee /tmp/r4-playback-bench.log
           grep -Fx R4_HOST_BENCH_5_OF_5_PASS /tmp/r4-playback-bench.log
+          python3 r4-playback-bench/jitter_bench.py \
+            | tee /tmp/r4-jitter-bench.log
+          grep -Fx R4_JITTER_BENCH_8_OF_8_PASS /tmp/r4-jitter-bench.log
