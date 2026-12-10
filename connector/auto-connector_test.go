@@ -629,6 +629,118 @@ func TestAutoSourceHandshake(t *testing.T){
 }
 
 
+// Regression: after 7.2 s of locally bounded manual input, the producer
+// MUST be stopped/acknowledged on the listen.stop boundary, not on tts.start.
+// The fixture refuses to send TTS until the source is released. The previous
+// implementation deadlocked here and the real Rust queue overflowed.
+func TestAutoAckFirstSourceReleasedOnManualStopBeforeBackendTTS(t *testing.T){
+ frames:=leonXFixture(t)
+ done:=make(chan error,1)
+ stopObserved:=make(chan struct{})
+ sourceReleased:=make(chan struct{})
+ srv:=httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter,r *http.Request){
+  done<-func()error{
+   w,e:=websocket.Accept(rw,r,nil);if e!=nil{return e};defer w.CloseNow()
+   ctx,cancel:=context.WithTimeout(r.Context(),13*time.Second);defer cancel()
+   if _,_,e=w.Read(ctx);e!=nil{return e}
+   if e=leonXJSON(ctx,w,map[string]any{"type":"hello","session_id":"fixture","audio_params":map[string]any{"sample_rate":16000}});e!=nil{return e}
+   k,b,e:=w.Read(ctx)
+   var msg map[string]any
+   if e!=nil||k!=websocket.MessageText||json.Unmarshal(b,&msg)!=nil||
+      msg["mode"]!="manual"||msg["state"]!="start"{return fmt.Errorf("manual listen start missing")}
+   count:=0
+   for{
+    k,b,e=w.Read(ctx);if e!=nil{return e}
+    if k==websocket.MessageBinary{if len(b)==0{return fmt.Errorf("empty PCM")};count++;continue}
+    if json.Unmarshal(b,&msg)!=nil||msg["type"]!="listen"||msg["state"]!="stop"{
+     return fmt.Errorf("bad manual stop")
+    }
+    if count!=autoAckInputMax{return fmt.Errorf("sent %d of %d frames",count,autoAckInputMax)}
+    close(stopObserved)
+    break
+   }
+   // Explicitly refuse cloud reply until source is released.
+   select{case <-sourceReleased:case <-ctx.Done():return fmt.Errorf("capture not released after listen.stop")}
+   for _,m:=range []map[string]any{
+    {"type":"stt","text":"fixture"},
+    {"type":"tts","state":"start"},
+    {"type":"tts","state":"sentence_start","text":"fixture answer"},
+   }{
+    if e=leonXJSON(ctx,w,m);e!=nil{return e}
+   }
+   for _,p:=range frames{if e=w.Write(ctx,websocket.MessageBinary,p);e!=nil{return e}}
+   return leonXJSON(ctx,w,map[string]any{"type":"tts","state":"stop"})
+  }()
+ }))
+ defer srv.Close()
+ ctx,cancel:=context.WithTimeout(t.Context(),15*time.Second);defer cancel()
+ session,e:=leonXOpenSession(ctx,leonXConfig{URL:"ws"+strings.TrimPrefix(srv.URL,"http"),Token:"fixture",MAC:"fixture",UUID:"fixture"})
+ if e!=nil{t.Fatal(e)};defer session.Close()
+ released:=false
+ releaseCalls:=0
+ written:=0
+ marks:=[]string{}
+ var marksMu sync.Mutex
+ mark:=func(x string){marksMu.Lock();marks=append(marks,x);marksMu.Unlock()}
+ e=autoTurnWithAcknowledgedIO(ctx,session,
+  func(_ context.Context,b []byte)(int,error){clear(b);return len(b),nil},
+  func(_ context.Context,b []byte)(int,error){
+   if !released{return 0,fmt.Errorf("PCM playback before capture ACK")}
+   written+=len(b);return len(b),nil
+  },
+  func(_ context.Context)error{
+   select{case <-stopObserved:default:return fmt.Errorf("source released before listen.stop")}
+   releaseCalls++;released=true;close(sourceReleased);return nil
+  },
+  func()bool{return true},
+  mark)
+ if e!=nil{t.Fatal(e)}
+ if e=<-done;e!=nil{t.Fatal(e)}
+ if releaseCalls!=1||written!=5*2880*4{t.Fatalf("release %d, output %d",releaseCalls,written)}
+ marksMu.Lock();joined:=strings.Join(marks,",");marksMu.Unlock()
+ for _,want:=range []string{"INPUT_STOP_SENT","SOURCE_RELEASE_TRIGGER_INPUT_END","SOURCE_RELEASE_ACK","TTS_START_MS="}{
+  if !strings.Contains(joined,want){t.Fatalf("missing %s in %s",want,joined)}
+ }
+ if strings.Contains(joined,"SOURCE_RELEASE_TRIGGER_TTS_START"){t.Fatal("released only on TTS; deadlock possible")}
+}
+
+// Negative: release failure on the manual listen.stop boundary prevents
+// playback and returns the original error without trying a second release.
+func TestAutoAckInputStopReleaseFailureFailsClosed(t *testing.T){
+ done:=make(chan error,1)
+ srv:=httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter,r *http.Request){
+  done<-func()error{
+   w,e:=websocket.Accept(rw,r,nil);if e!=nil{return e};defer w.CloseNow()
+   ctx,cancel:=context.WithTimeout(r.Context(),12*time.Second);defer cancel()
+   if _,_,e=w.Read(ctx);e!=nil{return e}
+   if e=leonXJSON(ctx,w,map[string]any{"type":"hello","session_id":"fixture","audio_params":map[string]any{"sample_rate":16000}});e!=nil{return e}
+   if _,_,e=w.Read(ctx);e!=nil{return e}
+   for{
+    kind,b,e:=w.Read(ctx);if e!=nil{return e}
+    if kind==websocket.MessageBinary{continue}
+    var msg map[string]any
+    if json.Unmarshal(b,&msg)!=nil{return fmt.Errorf("bad input message")}
+    if msg["state"]=="stop"&&msg["type"]=="listen"{return nil}
+   }
+  }()
+ }))
+ defer srv.Close()
+ ctx,cancel:=context.WithTimeout(t.Context(),14*time.Second);defer cancel()
+ session,e:=leonXOpenSession(ctx,leonXConfig{URL:"ws"+strings.TrimPrefix(srv.URL,"http"),Token:"fixture",MAC:"fixture",UUID:"fixture"})
+ if e!=nil{t.Fatal(e)};defer session.Close()
+ releaseErr:=errors.New("mock stop receipt missing")
+ calls,written:=0,0
+ e=autoTurnWithAcknowledgedIO(ctx,session,
+  func(_ context.Context,b []byte)(int,error){clear(b);return len(b),nil},
+  func(_ context.Context,b []byte)(int,error){written+=len(b);return len(b),nil},
+  func(context.Context)error{calls++;return releaseErr},
+  func()bool{return true},
+  func(string){})
+ if !errors.Is(e,releaseErr){t.Fatalf("expected release error, got %v",e)}
+ if calls!=1||written!=0{t.Fatalf("unsafe fallback to playback: release=%d wrote=%d",calls,written)}
+ if e=<-done;e!=nil{t.Fatal(e)}
+}
+
 // The delayed synthetic backend refuses to answer until the explicit
 // listen-stop event. It reproduces a no-server-VAD one-turn path without hardware.
 func TestAutoAckManualStopCompletesDelayedBackend(t *testing.T){
