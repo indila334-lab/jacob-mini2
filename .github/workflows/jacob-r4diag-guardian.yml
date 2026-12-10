@@ -25,6 +25,9 @@ jobs:
           bash -n r4diag/stage_config_instrumentation.sh
           sh -n r4diag/archive-failed-trial-only.sh
           python3 r4diag/test_detached_target.py | tee /tmp/r4diag-detached-target.log
+          bash -n r4diag/stage_fixed_detached_target.sh
+          python3 r4diag/test_stage_fixed_detached.py | tee /tmp/r4diag-fixed-child-stage.log
+          grep -Fx R4DIAG_STAGE_CHILD_FIX_FIXTURES_5_OF_5_PASS /tmp/r4diag-fixed-child-stage.log
           grep -Fx R4DIAG_DETACHED_TARGET_FIXTURES_6_OF_6_PASS /tmp/r4diag-detached-target.log
           python3 r4diag/test_archive_failed_trial.py | tee /tmp/r4diag-archive.log
           grep -Fx R4DIAG_ARCHIVE_FIXTURES_8_OF_8_PASS /tmp/r4diag-archive.log
