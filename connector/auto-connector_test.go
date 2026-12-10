@@ -708,6 +708,7 @@ func TestAutoAckFirstSourceReleasedOnManualStopBeforeBackendTTS(t *testing.T){
 // playback and returns the original error without trying a second release.
 func TestAutoAckInputStopReleaseFailureFailsClosed(t *testing.T){
  done:=make(chan error,1)
+ backendHold:=make(chan struct{})
  srv:=httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter,r *http.Request){
   done<-func()error{
    w,e:=websocket.Accept(rw,r,nil);if e!=nil{return e};defer w.CloseNow()
@@ -720,7 +721,7 @@ func TestAutoAckInputStopReleaseFailureFailsClosed(t *testing.T){
     if kind==websocket.MessageBinary{continue}
     var msg map[string]any
     if json.Unmarshal(b,&msg)!=nil{return fmt.Errorf("bad input message")}
-    if msg["state"]=="stop"&&msg["type"]=="listen"{return nil}
+    if msg["state"]=="stop"&&msg["type"]=="listen"{<-backendHold;return nil}
    }
   }()
  }))
@@ -736,6 +737,7 @@ func TestAutoAckInputStopReleaseFailureFailsClosed(t *testing.T){
   func(context.Context)error{calls++;return releaseErr},
   func()bool{return true},
   func(string){})
+ close(backendHold)
  if !errors.Is(e,releaseErr){t.Fatalf("expected release error, got %v",e)}
  if calls!=1||written!=0{t.Fatalf("unsafe fallback to playback: release=%d wrote=%d",calls,written)}
  if e=<-done;e!=nil{t.Fatal(e)}
