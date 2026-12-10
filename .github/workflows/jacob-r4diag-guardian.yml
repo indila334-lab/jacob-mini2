@@ -24,6 +24,12 @@ jobs:
           sh -n r4diag/controller-lifecycle-probe.sh
           bash -n r4diag/stage_config_instrumentation.sh
           sh -n r4diag/archive-failed-trial-only.sh
+          sh -n r4diag/archive-legacy-child-trial.sh
+          python3 r4diag/test_archive_legacy_child.py | tee /tmp/r4diag-legacy-archive.log
+          grep -Fx R4DIAG_LEGACY_ARCHIVE_FIXTURES_9_OF_9_PASS /tmp/r4diag-legacy-archive.log
+          bash -n r4diag/repair-rearm-from-termux.sh
+          python3 r4diag/test_repair_rearm.py | tee /tmp/r4diag-repair-wrapper.log
+          grep -Fx R4DIAG_REPAIR_REARM_HOST_FIXTURES_6_OF_6_PASS /tmp/r4diag-repair-wrapper.log
           python3 r4diag/test_detached_target.py | tee /tmp/r4diag-detached-target.log
           bash -n r4diag/stage_fixed_detached_target.sh
           python3 r4diag/test_stage_fixed_detached.py | tee /tmp/r4diag-fixed-child-stage.log
