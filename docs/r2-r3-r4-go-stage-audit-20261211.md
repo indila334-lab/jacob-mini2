@@ -74,6 +74,20 @@ Owner physical Termux output of precisely pinned installer `9487c3aaed99b6708349
 
 Interpretation: **the Go update is installed**. Failure is in the post-install phone-side verifier, which was not updated by this stage. Phone script may still pin the previous Go SHA and/or an earlier controller; exact assertion unproven without reading the actual installed phone script. The GitHub repository does NOT currently contain the original Termux ZIP or the complete `r4diag-phone.sh` source. Do not claim to have inspected it, and do not rerun installer or voice trial. Next necessary data is read-only `grep` around `remote_diag_integrity` and `jacob-auto-connector-arm` in the existing phone script (redact any secret values); then write **one SHA-only phone checker change** (not new device Go install), preserving existing --verify integrity, backups and restoration. **Do not bypass integrity or blindly replace hashes.**
 
+## Physical post-install phone `--verify` root cause, and exact one-line fix
+
+Owner provided the actual installed Termux `r4diag-phone.sh` around lines 28–120. Two **different** SHA responsibilities exist in that script:
+
+- `check_local_payload` line 35 checks the existing original payload stored on the phone via `go_file` against `go_sha`; this still guards against local input corruption, and **MUST NOT CHANGE**.
+- `check_remote_diag` line 60 compares the already-replaced remote R4diag `$bin/jacob-auto-connector-arm` to the same **old** `go_sha`. This predicate is stale after a successful Go connector swap. All other `check_remote_diag` predicates, including control/guardian syntax, executable status, remote PCM SHA and controller/guardian references, were not modified by the Go installer.
+- Original R4 checks compare its own `old_go_sha` to the legacy R4 binary, so that pin is also **NOT changed**. Phone staging `prepare_sources` continues to refer to its original Go file/sha and is untouched. No R2/R3/R4 runtime safeguards removed.
+
+Source-only patch `r4diag/patch_phone_remote_go_receipt.py`, pin commit `7b13735b2df8df511696bf93ffb4a71ee0c023ba`, Git blob `86ec89b54fc53d4f072fb4d2eb987284501601fd`, changes **only** the exact complete `check_remote_diag` Go SHA comparison line. It replaces that **remote-only** expected value with the *already installed* Go SHA256 `1cbebd6cf60cdfb9da0b4391da690d90bf3cff2e8be850cb97bc36fd61c0e387`. It refuses missing/multiple or already-edited anchors and verifies the local/legacy original safeguards remain unchanged.
+
+Termux-only installer `r4diag/install_phone_remote_go_receipt_from_termux.sh`, exact commit `f4275c784da0bf8eab09327ad32b22e18a5c238a`, Git blob `18a64c15fbf6d6573883f349b9d79fc962b8a6c8`. With **`--repair-verify-only`** it downloads and verifies the pinned patcher; stages a byte-exact updated runner in the phone directory; verifies Bash syntax, mode, old file backup, then atomically swaps **only** phone `r4diag-phone.sh`; invokes `bash "$phone" --verify` (read-only SSH verification of the **existing** column); if that fails, restores the old phone script. It does NOT re-stage remote Go/controller, invoke `--live`, stop stock Alice or alter original R2/R3/R4. The post-install phone check's entire existing predicate set remains enabled.
+
+Offline test CI [48676165571](https://github.com/indila334-lab/jacob-mini2/actions/runs/48676165571) **SUCCESS, 11/11 cases** against the exact excerpt supplied by owner, including one-line delta, double patch refusal, unknown source rejection, local old-payload invariant, old-R4 SHA and remote-only scope. **Phone patch has not yet been executed by owner**; exact runtime `--verify` success still pending.
+
 ## Separate second-turn fix still pending
 
 Even if the new Go connection fixes first-turn capture queue overflow, the installed raw-vs-VQE follower has not produced a successful second question. Its physical measurement has never run to second turn after the Go queue failure. The separate XiaoZhi-style continuous-window study passed software tests but has **NOT** been installed.
