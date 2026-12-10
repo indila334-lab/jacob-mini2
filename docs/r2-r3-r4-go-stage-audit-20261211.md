@@ -63,6 +63,17 @@ Owner ran exact read-only 18-predicate checker. **17 PASS, exactly one FAIL:** `
 
 **Device status:** no physical installation of corrected Go version yet. Prior Go install attempts both failed at preflight without changing files. Stock Alice continues working. Next one Termux stage-only command should verify install script exact Git blob before executing. `--live` remains a separate owner action after stage receipt.
 
+## 2026-12-10 23:46 UTC: physical Go swap succeeded; phone --verify is stale
+
+Owner physical Termux output of precisely pinned installer `9487c3aaed99b670834906ef5fa56297df266eff`:
+
+- `R4DIAG_GO_PIN_MATCHES_CURRENT_BINARY=yes`, `R4DIAG_GO_CONTROLLER_ONLY_ONE_SHA_REPLACED=yes`.
+- `R4DIAG_GOPIN_OLD_ONE_TURN_ARCHIVED`, `R4DIAG_GOPIN_NEW_GO_CONNECTOR_INSTALLED`, `R4DIAG_GOPIN_CONTROLLER_SHA_PIN_INSTALLED`.
+- `R4DIAG_GOPIN_ORIGINAL_R4_GO_UNTOUCHED`, `R4DIAG_GOPIN_ALICE_STOCK_UNTOUCHED`.
+- The install then invoked the **separate local Termux** `$HOME/jacob-r4diag/r4diag-phone.sh --verify` and failed `R4DIAG_ERROR=remote_diag_integrity`, `R4DIAG_GOPIN_ERROR=updated_diag_verify`.
+
+Interpretation: **the Go update is installed**. Failure is in the post-install phone-side verifier, which was not updated by this stage. Phone script may still pin the previous Go SHA and/or an earlier controller; exact assertion unproven without reading the actual installed phone script. The GitHub repository does NOT currently contain the original Termux ZIP or the complete `r4diag-phone.sh` source. Do not claim to have inspected it, and do not rerun installer or voice trial. Next necessary data is read-only `grep` around `remote_diag_integrity` and `jacob-auto-connector-arm` in the existing phone script (redact any secret values); then write **one SHA-only phone checker change** (not new device Go install), preserving existing --verify integrity, backups and restoration. **Do not bypass integrity or blindly replace hashes.**
+
 ## Separate second-turn fix still pending
 
 Even if the new Go connection fixes first-turn capture queue overflow, the installed raw-vs-VQE follower has not produced a successful second question. Its physical measurement has never run to second turn after the Go queue failure. The separate XiaoZhi-style continuous-window study passed software tests but has **NOT** been installed.
