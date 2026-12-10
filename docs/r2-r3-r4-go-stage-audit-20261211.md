@@ -47,6 +47,12 @@ From the text alone, the exact remote condition cannot be established. In partic
 
 **Do not disable the runtime stock/rollback/record/identity protection or guess the Go SHA.** Read these missing properties without modifying the device. The previously published `r4diag/go_earlyrelease_preflight_readonly.sh` at commit `6c9215ae3d40f7c3326b7935a7c45888ea1bf05d` is read-only and reports each of the 24 former predicates as PASS/FAIL; ignore flags corresponding only to intentionally removed extra old error text when evaluating the new streamlined stage. It discloses no file contents or stored secrets, only condition labels. After inspecting actual failed predicates, fix *the incorrect assumption* rather than bypass real device verification. Do not retry the same install before this read-only result.
 
+## Exact-match, read-only remote audit (no more installation guesses)
+
+The prior 24-check reader also included checks the owner explicitly requested we remove. To avoid confusing an irrelevant FAIL with a real blocker, a new **18-check read-only** `r4diag/go_r4baseline_checkonly.sh` (source commit `df31794a88b706ba6ff5ff1c5af5abb9004f4ca5`, Git blob `23c2576c5fa80e20a3865f7b2717ef246b20af72`) now mirrors the *reduced* Go stage preflight only. Its test CI [48674280892](https://github.com/indila334-lab/jacob-mini2/actions/runs/48674280892) is **SUCCESS**, with 18 expected predicates, Bash syntax and no modifying commands.
+
+The reader checks stock maind/quasar, syntactically valid controller and guardian, active and original R4 Go file SHA, staged raw-VQE follower SHA, previous trial directory/restored marker, no retained `client.json`, and unique write/backup destinations. It **does not** demand old log strings, guardian-finished, prior exit or phone invitation text. It prints only PASS/FAIL labels (no log contents/audio/keys), changes no device files, and is the next exact hardware discriminator. **No result has yet been obtained from the owner’s Mini2.**
+
 ## Separate second-turn fix still pending
 
 Even if the new Go connection fixes first-turn capture queue overflow, the installed raw-vs-VQE follower has not produced a successful second question. Its physical measurement has never run to second turn after the Go queue failure. The separate XiaoZhi-style continuous-window study passed software tests but has **NOT** been installed.
