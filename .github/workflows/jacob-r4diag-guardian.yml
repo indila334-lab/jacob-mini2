@@ -21,6 +21,8 @@ jobs:
           bash -n r4diag/install_guardian_from_termux.sh
           sh -n r4diag/config-permissions-probe.sh
           sh -n r4diag/config-rootcause-readonly.sh
+          python3 r4diag/test_client_metadata.py | tee /tmp/r4diag-client-metadata.log
+          grep -Fx R4DIAG_ACTUAL_CLIENT_FIXTURES_4_OF_4_PASS /tmp/r4diag-client-metadata.log
           python3 r4diag/test_guardian.py | tee /tmp/r4diag-guardian.log
           grep -Fx R4DIAG_GUARD_FIXTURES_5_OF_5_PASS /tmp/r4diag-guardian.log
           echo R4DIAG_GUARD_NO_DEVICE_CHANGES
