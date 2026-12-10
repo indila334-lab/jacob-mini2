@@ -1,0 +1,23 @@
+name: Test stage-only R4diag raw microphone vs VQE installer
+on:
+  push:
+    paths:
+      - "r4diag/install_rawlevel_diag_from_termux.sh"
+      - "r4diag/patch_followup_digest_rawdiag.py"
+      - "r4diag/test_rawlevel_diag_installer.py"
+      - ".github/workflows/test-r4diag-rawlevel-installer.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate exact stage-only contract and no device access
+        run: |
+          set -euo pipefail
+          bash -n r4diag/install_rawlevel_diag_from_termux.sh
+          python3 -m unittest r4diag/test_rawlevel_diag_installer.py -v
+          echo R4_RAW_LEVEL_STAGE_HOST_REGRESSIONS_10_OF_10_PASS
