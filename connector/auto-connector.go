@@ -184,7 +184,7 @@ func autoTurnCoreEventsMode(ctx context.Context,s *leonXSession,read autoPCMRead
  var recognized, firstSentence string
  sentenceCount:=0
  // A dedicated read goroutine keeps the main loop responsive to sender errors.
- type event struct{k websocket.MessageType;b []byte;e error}
+ type event struct{k websocket.MessageType;b []byte;e error;received time.Time}
  events:=make(chan event,1)
  readCtx,cancel:=context.WithCancel(ctx);defer cancel()
  readerDone:=make(chan struct{})
@@ -199,7 +199,7 @@ func autoTurnCoreEventsMode(ctx context.Context,s *leonXSession,read autoPCMRead
      terminal=(m.Type=="tts"&&m.State=="stop")||m.Type=="alert"||m.Type=="goodbye"
     }
    }
-   select{case events<-event{k,b,e}:case <-readCtx.Done():return}
+   select{case events<-event{k,b,e,time.Now()}:case <-readCtx.Done():return}
    // Do not issue another Read past the turn boundary. Canceling an
    // outstanding websocket Read can close the entire connection.
    if terminal{return}
@@ -218,6 +218,10 @@ func autoTurnCoreEventsMode(ctx context.Context,s *leonXSession,read autoPCMRead
     n,e:=dec.DecodeToInt16(ev.b,pcm)
     if e!=nil||n<1||n>len(pcm){return errors.New("reply decode")}
     if samples+n>autoReplyMax{mark("REPLY_LIMIT");return errors.New("reply duration limit")}
+    if samples==0&&explicitEnd{
+     mark(fmt.Sprintf("FIRST_PACKET_READ_MS=%d",ev.received.Sub(start).Milliseconds()))
+     stamp("FIRST_PACKET_HANDLED")
+    }
     for i,v:=range pcm[:n]{
      x:=uint16(int16(int32(v)/4))
      binary.LittleEndian.PutUint16(raw[i*4:],x);binary.LittleEndian.PutUint16(raw[i*4+2:],x)
@@ -225,7 +229,10 @@ func autoTurnCoreEventsMode(ctx context.Context,s *leonXSession,read autoPCMRead
     written,e:=output(ctx,raw[:n*4]);if e!=nil{return e}
     if e=ctx.Err();e!=nil{return e}
     if written!=n*4{return io.ErrShortWrite}
-    if samples==0{stamp("FIRST_AUDIO")}
+    if samples==0{
+     stamp("FIRST_PCM_WRITTEN") // Pipe write accepted, NOT acoustic playback.
+     stamp("FIRST_AUDIO") // Historical marker retained for log compatibility.
+    }
     samples+=n
     continue
    }
@@ -259,8 +266,10 @@ func autoTurnCoreEventsMode(ctx context.Context,s *leonXSession,read autoPCMRead
      select{case <-senderDone:case <-ctx.Done():return ctx.Err()}
      if errs!=nil{select{case e:=<-errs:if e!=nil{return e};errs=nil;default:}}
      if !allowed(){return errors.New("muted")}
+     if explicitEnd{stamp("SENDER_JOINED")}
     }
     if observe!=nil{if e:=observe("tts_start","");e!=nil{return e}}
+    if explicitEnd{stamp("OUTPUT_READY")} // Source released, player spawned.
    }
    // Compare protocol text metadata without exposing speech in logs.
    if m.Type=="tts"&&m.State=="sentence_start"&&strings.TrimSpace(m.Text)!=""{
