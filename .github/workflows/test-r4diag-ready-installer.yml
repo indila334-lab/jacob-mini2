@@ -1,0 +1,23 @@
+name: Test stage-only R4diag READY follow-up installer
+on:
+  push:
+    paths:
+      - "r4diag/install_ready_diag_from_termux.sh"
+      - "r4diag/patch_followup_digest_ready.py"
+      - "r4diag/test_ready_diag_installer.py"
+      - ".github/workflows/test-r4diag-ready-installer.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate exact stage-only contract and no user device access
+        run: |
+          set -euo pipefail
+          bash -n r4diag/install_ready_diag_from_termux.sh
+          python3 -m unittest r4diag/test_ready_diag_installer.py -v
+          echo R4_READY_STAGE_HOST_REGRESSIONS_9_OF_9_PASS
