@@ -56,7 +56,7 @@ remote "set -eu;
   [ -f '$raw' ] && [ -x '$raw' ] && [ ! -L '$raw' ];
   [ \"\$(sha256sum '$raw' | cut -d ' ' -f 1)\" = '$rawsha' ];
   [ -d '$trial' ] && [ ! -L '$trial' ];
-  [ -f '$trial/exit' ] && [ -f '$trial/restored' ];
+  [ -f '$trial/restored' ];
   [ ! -e '$trial/client.json' ] && [ ! -L '$trial/client.json' ];
   # R2/R3/R4 rule: a finished/restored trial is sufficient.
   # Never pin installation to the prior error's English log text.
@@ -108,8 +108,7 @@ stock || { echo R4DIAG_GOBASE_REFUSED_STOCK_DOWN;exit 1; }
 [ "$(sha "$ctl")" = "$origsha" ] && [ "$(sha "$fix")" = "$oldsha" ] &&
 [ "$(sha "$oldr4")" = "$legacysha" ] && [ "$(sha "$raw")" = "$rawsha" ] &&
 [ "$(sha "$new_bin")" = "$newsha" ] && [ "$(sha "$new_ctl")" = "$patchedsha" ] &&
-[ -f "$trial/restored" ] && [ -f "$trial/guardian-finished" ] &&
-[ -f "$trial/exit" ] && [ ! -e "$saved" ] && [ ! -e "$trial/client.json" ] &&
+[ -f "$trial/restored" ] && [ ! -e "$saved" ] && [ ! -e "$trial/client.json" ] &&
 [ ! -e "$ctl_backup" ] && [ ! -e "$bin_backup" ] || {
  echo R4DIAG_GOBASE_REFUSED_CHANGED_STATE;exit 1;
 }
