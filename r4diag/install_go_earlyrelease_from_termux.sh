@@ -126,6 +126,9 @@ ln "$fix" "$bin_backup" || exit 1
 committed=no
 rollback(){
  if [ "$committed" = no ]; then
+   # If archiving the previous trial partly succeeded, put it back too.
+   # The earlier trial remains blocked until all checks pass.
+   if [ -d "$saved" ] && [ ! -e "$trial" ]; then mv "$saved" "$trial" || true; fi
    if [ -f "$ctl_backup" ]; then cp -p "$ctl_backup" "$ctl" || true; fi
    if [ -f "$bin_backup" ]; then
      rm -f "$fix" || true
