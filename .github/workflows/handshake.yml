@@ -1,0 +1,37 @@
+name: Jacob V2 original handshake regression
+on:
+  push:
+    paths:
+      - 'regression/handshake/**'
+      - '.github/workflows/handshake.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        runtime: [native, armv7]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - name: Native test
+        if: matrix.runtime == 'native'
+        working-directory: regression/handshake
+        run: go test -v -count=1 ./...
+      - name: Build ARMv7 test
+        if: matrix.runtime == 'armv7'
+        working-directory: regression/handshake
+        run: CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go test -c -o /tmp/jacob-handshake-arm.test
+      - name: Run ARMv7 test in QEMU
+        if: matrix.runtime == 'armv7'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-user
+          qemu-arm -cpu cortex-a7 /tmp/jacob-handshake-arm.test -test.v
