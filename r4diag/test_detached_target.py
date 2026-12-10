@@ -36,6 +36,9 @@ case "$1" in
  detached)
   echo R4DIAG_CHILD_SCRIPT=NEW_R4DIAG
   echo R4DIAG_CHILD_LOG=controller.log
+  echo R4DIAG_CONFIG_FAIL_CONTEXT=detached
+  echo R4DIAG_CONFIG_TEST_EXISTS=no
+  echo JACOB_CONVERSATION_ERROR=config_permissions
   ;;
 esac
 '''
@@ -97,13 +100,18 @@ def main():
         assert 'R4DIAG_CHILD_SCRIPT=NEW_R4DIAG' in second,second
         assert 'R4DIAG_CHILD_SCRIPT=OLD_R4' not in second,second
         assert 'R4DIAG_CHILD_LOG=controller.log' in second,second
+        assert 'R4DIAG_CONFIG_FAIL_CONTEXT=detached' in second,second
+        assert 'R4DIAG_CONFIG_TEST_EXISTS=no' in second,second
+        assert 'JACOB_CONVERSATION_ERROR=config_permissions' in second,second
+        assert 'R4DIAG_CONFIG_FAIL_CONTEXT' not in first,first
+        print("R4DIAG_INSTRUMENTED_FAILURE_VISIBLE_IN_CHILD_LOG_PASS")
         assert 'R4DIAG_CHILD_SCRIPT=OLD_R4' not in patched
         print("R4DIAG_CORRECT_CHILD_AND_LOG_REPRODUCED_PASS")
         assert legacy.read_text()==LEGACY
         print("R4DIAG_OLD_CONTROLLER_BYTE_IDENTICAL_PASS")
     finally:
         shutil.rmtree(base,ignore_errors=True)
-    print("R4DIAG_DETACHED_TARGET_FIXTURES_6_OF_6_PASS")
+    print("R4DIAG_DETACHED_TARGET_FIXTURES_7_OF_7_PASS")
 
 if __name__=="__main__":
     main()
