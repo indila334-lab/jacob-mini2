@@ -128,6 +128,10 @@ func autoTurnCoreEventsMode(ctx context.Context,s *leonXSession,read autoPCMRead
  start:=time.Now()
  stamp:=func(k string){mark(fmt.Sprintf("%s_MS=%d",k,time.Since(start).Milliseconds()))}
  stop:=make(chan struct{})
+ // The manual input may stop before cloud STT/TTS arrives. The caller must
+ // release the physical source once listen.stop is on the wire, or a full
+ // capture queue will abort while the server is still processing the turn.
+ inputStopped:=make(chan struct{},1)
  var once sync.Once
  inputCtx,cancelInput:=context.WithCancel(ctx)
  halt:=func(){once.Do(func(){close(stop);cancelInput()})}
@@ -146,7 +150,12 @@ func autoTurnCoreEventsMode(ctx context.Context,s *leonXSession,read autoPCMRead
   endInput:=func()error{
    if !explicitEnd{return nil}
    e:=leonXJSON(ctx,s.w,map[string]any{"session_id":s.id,"type":"listen","state":"stop"})
-   if e==nil{mark("INPUT_STOP_SENT")}
+   if e==nil{
+    mark("INPUT_STOP_SENT")
+    // Buffered: input goroutine never waits for cloud TTS while holding the
+    // producer open; release remains on the existing main turn goroutine.
+    select{case inputStopped<-struct{}{}:default:}
+   }
    return e
   }
   for i:=0;i<maxFrames;i++{
@@ -208,6 +217,8 @@ func autoTurnCoreEventsMode(ctx context.Context,s *leonXSession,read autoPCMRead
  for{
   select{
   case <-ctx.Done():return ctx.Err()
+  case <-inputStopped:
+   if observe!=nil{if e:=observe("input_end","");e!=nil{return e}}
   case e:=<-errs:
    if e!=nil{return e};errs=nil
   case ev:=<-events:
@@ -349,15 +360,27 @@ func autoDialogueIO(ctx context.Context,s *leonXSession,limit int,open func(cont
 // No process, device or service management is performed here.
 func autoTurnWithAcknowledgedIO(ctx context.Context,s *leonXSession,read autoPCMRead,write autoPCMWrite,release func(context.Context)error,allowed func()bool,mark func(string))error{
  if s==nil||read==nil||write==nil||release==nil||allowed==nil||mark==nil{return errors.New("invalid acknowledged IO")}
+ // Either TTS begins first, or our own explicit listen.stop was sent.
+ // Both endpoints must release exactly once, with the same source ACK guard.
+ // This fixes first-turn capture queue overflow if server TTS is delayed
+ // after our 7.2s no-speech manual stop. No cloud protocol changes.
+ var releaseOnce sync.Once
+ var releaseErr error
  return autoTurnCoreEventsMode(ctx,s,read,write,allowed,mark,true,func(kind,_ string)error{
-  if kind!="tts_start"{return nil}
-  if e:=ctx.Err();e!=nil{return e}
-  if !allowed(){return errors.New("muted")}
-  if e:=release(ctx);e!=nil{return e}
-  if e:=ctx.Err();e!=nil{return e}
-  if !allowed(){return errors.New("muted")}
-  mark("SOURCE_RELEASE_ACK")
-  return nil
+  if kind!="tts_start"&&kind!="input_end"{return nil}
+  releaseOnce.Do(func(){
+   releaseErr=func()error{
+    if e:=ctx.Err();e!=nil{return e}
+    if !allowed(){return errors.New("muted")}
+    if kind=="input_end"{mark("SOURCE_RELEASE_TRIGGER_INPUT_END")}else{mark("SOURCE_RELEASE_TRIGGER_TTS_START")}
+    if e:=release(ctx);e!=nil{return e}
+    if e:=ctx.Err();e!=nil{return e}
+    if !allowed(){return errors.New("muted")}
+    mark("SOURCE_RELEASE_ACK")
+    return nil
+   }()
+  })
+  return releaseErr
  },true)
 }
 
