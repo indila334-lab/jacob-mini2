@@ -69,13 +69,28 @@ async fn capture(tx:Sender<Vec<u8>>,mut stop:Option<watch::Receiver<bool>>)->Res
     let mut active=false;
     let mut total=0;
     let mut gate=FollowupGate::new();
+    // Count-only hardware diagnostics: never write PCM, transcript or token.
+    let mut audio_events:u64=0;
+    let mut discarded_events:u64=0;
+    let mut wake_events:u64=0;
+    let mut calibrated_events:u64=0;
+    let mut listening_events:u64=0;
     let mut preroll:VecDeque<Vec<i16>>=VecDeque::with_capacity(12);
     let mut tick=tokio::time::interval(Duration::from_millis(50));
     tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
     eprintln!("JACOB_FOLLOWUP_ARMED");
     loop{
         if !unmuted(){return Err("mic muted or unknown");}
-        if Instant::now()>=end{return Err(if active{"stream deadline"}else{"followup idle"});}
+        if Instant::now()>=end{
+            if !active {
+                eprintln!("JACOB_FOLLOWUP_DIAG_AUDIO_EVENTS={audio_events}");
+                eprintln!("JACOB_FOLLOWUP_DIAG_DISCARDED_EVENTS={discarded_events}");
+                eprintln!("JACOB_FOLLOWUP_DIAG_WAKE_EVENTS={wake_events}");
+                eprintln!("JACOB_FOLLOWUP_DIAG_CALIBRATION_EVENTS={calibrated_events}");
+                eprintln!("JACOB_FOLLOWUP_DIAG_LISTENING_EVENTS={listening_events}");
+            }
+            return Err(if active{"stream deadline"}else{"followup idle"});
+        }
         tokio::select!{
             biased;
             request=wait_stop(&mut stop)=>{
@@ -86,25 +101,31 @@ async fn capture(tx:Sender<Vec<u8>>,mut stop:Option<watch::Receiver<bool>>)->Res
             _=tick.tick()=>{},
             ev=rx.recv()=>{
                 let ev=ev.ok_or("frontend closed")?;
-                if h.discard_stale_voice(&ev){continue;}
+                if h.discard_stale_voice(&ev){discarded_events+=1;continue;}
                 if !unmuted(){return Err("mic muted");}
                 match ev{
                     FrontendEvent::Audio{pcm,..}=>{
+                        audio_events+=1;
                         if !active{
                             if preroll.len()==12{preroll.pop_front();}
                             preroll.push_back(pcm.clone());
-                            if gate.push(&pcm)==GateEvent::SpeechStarted{
-                                active=true;
-                                end=Instant::now()+Duration::from_secs(22);
-                                eprintln!("JACOB_FOLLOWUP_SPEECH_STARTED");
-                                for samples in preroll.drain(..){submit(&tx,&mut total,&samples)?;}
+                            match gate.push(&pcm) {
+                                GateEvent::Calibrating=>calibrated_events+=1,
+                                GateEvent::Listening=>listening_events+=1,
+                                GateEvent::SpeechStarted=>{
+                                    active=true;
+                                    end=Instant::now()+Duration::from_secs(22);
+                                    eprintln!("JACOB_FOLLOWUP_SPEECH_STARTED");
+                                    for samples in preroll.drain(..){submit(&tx,&mut total,&samples)?;}
+                                }
+                                GateEvent::Active=>{},
                             }
                         }else{
                             submit(&tx,&mut total,&pcm)?;
                         }
                         if total==MAX{break;}
                     }
-                    FrontendEvent::Wake{..}=>h.wake_handled(),
+                    FrontendEvent::Wake{..}=>{wake_events+=1;h.wake_handled()},
                     _=>{}
                 }
             }
