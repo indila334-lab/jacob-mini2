@@ -1,0 +1,24 @@
+name: Test stage-only R4diag early-source-release Go installer
+on:
+  push:
+    paths:
+      - "r4diag/install_go_earlyrelease_from_termux.sh"
+      - "r4diag/patch_go_earlyrelease_digest.py"
+      - "r4diag/test_go_earlyrelease_installer.py"
+      - ".github/workflows/test-r4diag-go-earlyrelease-installer.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  no-device:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Static validation of exact Go-only stage and prior stock restoration
+        run: |
+          set -euo pipefail
+          bash -n r4diag/install_go_earlyrelease_from_termux.sh
+          python3 -m unittest r4diag/test_go_earlyrelease_installer.py -v
+          echo R4_GO_EARLYRELEASE_STAGE_11_HOST_TESTS_PASS
+          echo R4_GO_EARLYRELEASE_NO_DEVICE_ACTION=yes
