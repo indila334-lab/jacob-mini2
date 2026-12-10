@@ -1,0 +1,24 @@
+name: R4diag Go stage uses current controller pin, not R4 legacy SHA
+on:
+  push:
+    paths:
+      - "r4diag/install_go_controller_pinned_from_termux.sh"
+      - "r4diag/patch_go_controller_current_pin.py"
+      - "r4diag/test_go_controller_pinned_installer.py"
+      - ".github/workflows/test-go-controller-pinned-r4diag.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  no-device:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate controller pin alignment and non-mutating host fixtures
+        run: |
+          set -euo pipefail
+          bash -n r4diag/install_go_controller_pinned_from_termux.sh
+          python3 -m unittest r4diag/test_go_controller_pinned_installer.py -v
+          echo R4DIAG_GO_CURRENT_PIN_15_TESTS_PASS
+          echo R4DIAG_GO_CURRENT_PIN_NO_DEVICE_OR_VOICE_RUN=yes
