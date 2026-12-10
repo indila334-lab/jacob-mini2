@@ -38,7 +38,7 @@ curl -fLsS --retry 2 --max-time 60 \
 curl -fLsS --retry 2 --max-time 40 \
  "https://raw.githubusercontent.com/indila334-lab/jacob-mini2/aaac7dd10fac2bb6ceebcde8d903c28088d815c7/r4diag/patch_followup_digest.py" \
  -o "$tmp/patch.py" || fail patcher_download
-[ "$(git hash-object "$tmp/patch.py")" = "DYNAMIC_PATCHER_GIT_BLOB" ] || fail patcher_sha
+[ "$(git hash-object "$tmp/patch.py")" = "76ef48b80b052911dedb052fb01a372364cd8691" ] || fail patcher_sha
 echo R4DIAG_FOLLOWFIX_SIGNED_RELEASE_ELF_AND_PATCHER_VERIFIED
 bash "$home/r4diag-phone.sh" --verify || fail original_diag_not_valid
 
