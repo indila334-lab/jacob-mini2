@@ -49,10 +49,7 @@ bash "$home/r4diag-phone.sh" --verify || fail original_diag_not_valid
 # Read only the SHA-256 string, not firmware, configuration, client data or logs.
 oldsha=$(remote "set -eu; [ -f '$fix' ] && [ -x '$fix' ] && [ ! -L '$fix' ]; sha256sum '$fix' | cut -d ' ' -f 1") || fail active_go_sha_unreadable
 [[ "$oldsha" =~ ^[0-9a-f]{64}$ ]] || fail active_go_sha_invalid
-if [ "$oldsha" = "$newsha" ]; then
-  echo R4DIAG_GOPIN_NEW_GO_ALREADY_INSTALLED
-  exit 0
-fi
+[ "$oldsha" != "$newsha" ] || fail go_already_new_requires_controller_validation
 echo R4DIAG_GOPIN_CURRENT_SHA_READ_ONLY=verified
 remote "set -eu;
   pidof maind >/dev/null && pidof quasar_launcher2 >/dev/null;
