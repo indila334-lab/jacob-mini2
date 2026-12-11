@@ -894,3 +894,103 @@ func TestAutoAckSilenceEndTriggersLiveProtocolResponse(t *testing.T){
   if !strings.Contains(all,want){t.Fatalf("missing %s: %v",want,marks)}
  }
 }
+
+
+// No audio content is logged, saved or sent by this scalar-only fixture.
+// The first-input numeric profile differentiates soft processed VQE output
+// from a server-side recognition/closing problem without moving the gate.
+func TestR4FirstInputNumericEnvelopeHasCorrectRanges(t *testing.T){
+ d:=autoAckSpeechEnd{}
+ feed:=func(level int16,frames int){
+  b:=make([]int16,960)
+  for i:=range b{b[i]=level}
+  for i:=0;i<frames;i++{d.accept(b)}
+ }
+ feed(0,10)
+ feed(100,10)
+ feed(460,10)
+ if d.frames!=30||d.envelopePeak!=460||d.envelopeSum/int64(d.frames)!=186{
+  t.Fatalf("unexpected amplitude envelope count/mean/peak: %+v",d)
+ }
+ if d.nonzero!=20||d.above50!=20||d.above200!=10||d.above450!=10||d.voiced!=10{
+  t.Fatalf("wrong bins: %+v",d)
+ }
+ summary:=d.numericSummary()
+ for _,want:=range []string{"INPUT_NUMERIC_FRAMES=30","INPUT_NUMERIC_MEAN=186",
+  "INPUT_NUMERIC_PEAK=460","INPUT_NUMERIC_NONZERO=20",
+  "INPUT_NUMERIC_ABOVE50=20","INPUT_NUMERIC_ABOVE200=10",
+  "INPUT_NUMERIC_ABOVE450=10","INPUT_NUMERIC_VOICED=10"}{
+  if !strings.Contains(summary,want){t.Fatalf("missing %s from %s",want,summary)}
+ }
+ if strings.Contains(summary,"fixture speech")||strings.Contains(summary,"pcm="){
+  t.Fatal("audio content leaked")
+ }
+}
+func TestR4FirstInputAllSilenceRemainsFallback(t *testing.T){
+ d:=autoAckSpeechEnd{}
+ pcm:=make([]int16,960)
+ var done bool; var reason string
+ for i:=0;i<autoAckInputMax;i++{done,reason=d.accept(pcm)}
+ if !done||reason!="fallback"||d.voiced!=0||d.envelopePeak!=0||d.nonzero!=0{
+  t.Fatalf("silence did not preserve explicit bounded fallback: %+v %v %v",d,done,reason)
+ }
+}
+func TestR4ServerEOFWithoutSTTAfterListenStopFailsClosed(t *testing.T){
+ // Emulates only the observed sequence: remote closes WebSocket after a
+ // bounded manual input stop with no STT/TTS. Never claim backend root cause.
+ done:=make(chan error,1)
+ srv:=httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter,r *http.Request){
+  done<-func()error{
+   w,e:=websocket.Accept(rw,r,nil);if e!=nil{return e};defer w.CloseNow()
+   c,cancel:=context.WithTimeout(r.Context(),13*time.Second);defer cancel()
+   if _,_,e=w.Read(c);e!=nil{return e}
+   if e=leonXJSON(c,w,map[string]any{"type":"hello","session_id":"fixture","audio_params":map[string]any{"sample_rate":16000}});e!=nil{return e}
+   kind,b,e:=w.Read(c);if e!=nil{return e}
+   var msg map[string]any
+   if kind!=websocket.MessageText||json.Unmarshal(b,&msg)!=nil||
+     msg["state"]!="start"||msg["mode"]!="manual"{
+    return errors.New("expected manual start")
+   }
+   frames:=0
+   for{
+    kind,b,e=w.Read(c);if e!=nil{return e}
+    if kind==websocket.MessageBinary{frames++;continue}
+    if kind!=websocket.MessageText||json.Unmarshal(b,&msg)!=nil{return errors.New("bad websocket frame")}
+    if msg["state"]=="stop"&&msg["type"]=="listen"{break}
+    return errors.New("unexpected control frame")
+   }
+   if frames!=autoAckInputMax{return fmt.Errorf("frames sent %d expected %d",frames,autoAckInputMax)}
+   // Abrupt close intentionally reproduces reported EOF, NOT the specific
+   // real backend reason. Keep the test local.
+   return nil
+  }()
+ }))
+ defer srv.Close()
+ ctx,cancel:=context.WithTimeout(t.Context(),15*time.Second);defer cancel()
+ sess,e:=leonXOpenSession(ctx,leonXConfig{URL:"ws"+strings.TrimPrefix(srv.URL,"http"),Token:"fixture",MAC:"fixture",UUID:"fixture"})
+ if e!=nil{t.Fatal(e)};defer sess.Close()
+ var mu sync.Mutex
+ var marks []string
+ mark:=func(x string){mu.Lock();marks=append(marks,x);mu.Unlock()}
+ released,started,written:=0,0,0
+ e=autoTurnWithSeparatePlayerStart(ctx,sess,
+  func(_ context.Context,b []byte)(int,error){clear(b);return len(b),nil},
+  func(_ context.Context,b []byte)(int,error){written+=len(b);return len(b),nil},
+  func(context.Context)error{released++;return nil},
+  func(context.Context)error{started++;return nil},
+  func()bool{return true},
+  mark)
+ if e==nil{t.Fatal("remote vanished without STT; must fail closed")}
+ if serverErr:=<-done;serverErr!=nil{t.Fatalf("mock server: %v",serverErr)}
+ if released!=1||started!=0||written!=0{
+  t.Fatalf("must release source exactly once and never start playback: released=%d started=%d wrote=%d",
+   released,started,written)
+ }
+ mu.Lock();logs:=strings.Join(marks,",");mu.Unlock()
+ for _,want:=range []string{
+  "INPUT_END_FALLBACK","INPUT_NUMERIC_FRAMES=120",
+  "INPUT_NUMERIC_MEAN=0","INPUT_STOP_SENT","SOURCE_RELEASE_ACK",
+  "BACKEND_CLOSED_BEFORE_STT_CLOSE_CODE="}{
+  if !strings.Contains(logs,want){t.Fatalf("missing %s from %s",want,logs)}
+ }
+}
