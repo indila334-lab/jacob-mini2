@@ -28,7 +28,7 @@ class R5PhoneRunner(unittest.TestCase):
   self.assertIn('[ -f "$d/ready-turn-$turn" ]',s)
   self.assertIn('[ ! -L "$d/ready-turn-$turn" ]',s)
   # The READY decision never reads a log; separate post-exit diagnostics may.
-  ready_block=s.split("<<'REMOTE_READY'\\n",1)[1].split("\\nREMOTE_READY\\n",1)[0]
+  ready_block=s.split("<<'REMOTE_READY'\n",1)[1].split("\nREMOTE_READY\n",1)[0]
   self.assertNotIn('"$d/controller.log"',ready_block)
   self.assertIn('report_ended_session()',s)
   self.assertNotIn('awk -v t=',s)
