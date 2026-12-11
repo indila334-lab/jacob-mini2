@@ -66,7 +66,13 @@ preflight() {
  verify_binary jacob_stream_capture b66d670740ef6d252c870902b599babab2630058b1365b80385b6c223fb9b57c || die rust_digest
  verify_binary jacob-auto-connector-arm 59e9f83fcc77cafbe08aa34aa2709fe148e24a22812f621f375e668d7f2814dd || die go_digest
  verify_binary jacob_followup_capture 76244322abcada4d078c9afbad1f0cf154607c84f4fefb23c133c86fd322a7d6 || die followup_digest
- verify_binary pcm-output-armhf 937407f7d34aadfa35659d7a680fc625e5893b361659918becfe7b57b4a49bf2 || die alsa_digest
+ # The owner physically proved R4diag's player; its actual SHA was NOT
+ # published with that receipt. Compare the R5 copy to the existing R4diag
+ # binary at runtime rather than invent a fixed digest for the wrong version.
+ player_reference="$stage/v2-binaries-r4diag/pcm-output-armhf"
+ [ -f "$player_reference" ] && [ ! -L "$player_reference" ] && [ -x "$player_reference" ] || die R5_HARD_PROVEN_PLAYER_REFERENCE_MISSING
+ player_sha=$(sha256sum "$player_reference" | cut -d ' ' -f 1)
+ verify_binary pcm-output-armhf "$player_sha" || die R5_HARD_PLAYER_DIFFERS_FROM_R4DIAG
  [ -r /etc/ssl/certs/ca-certificates.crt ] || die ca_missing
  stock_config && stock_up || die stock_not_ready
  ! muted || die mic_muted_or_unknown
