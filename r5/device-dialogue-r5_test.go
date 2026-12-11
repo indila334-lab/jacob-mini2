@@ -55,7 +55,7 @@ func TestR5GuardianPoliciesStillAvailableOnExactPath(t *testing.T){
   for _,must:=range []string{
     "source.release(c)", "player.drain(ctx)",
     "leonXOpenSession(ctx,cfg)",
-    "session.Close()", "deviceSourceStart(ctx,sourcePath,i!=0,i+1,dir)",
+    "session.Close()", "deviceSourceStartR5(ctx,sourcePath,i!=0,i+1,dir)",
     "JACOB_R5_SESSION_OPEN_COUNT=1",
     "JACOB_DIALOGUE_TURNS_COMPLETED",
     "JACOB_R5_ALSA_DRAIN_CONFIRMED_TURN",
