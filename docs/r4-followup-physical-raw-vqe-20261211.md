@@ -42,3 +42,30 @@ Owner phone battery was **7%** at trial. Do not start another live or SSH sessio
 - Offline host-only CI [48681246395](https://github.com/indila334-lab/jacob-mini2/actions/runs/48681246395) **SUCCESS, 14/14 tests**, including exact controller Go untouched, Stage R2/R3/R4 protections preserved and shell syntax.
 - **Physical next step requires owner phone connected to power:** the owner reported **7% battery**, so no further live/staging test is appropriate until charged. The numeric per-lane probe can answer whether one PDM mic channel has more energy than others, or all lanes are silent. No claim is made that this probe repairs speech input or that per-lane levels have been observed on the real device.
 
+
+## Physical six-lane-stage followup trial, first backend abort (2026-12-11 00:34 UTC)
+
+Owner safely staged exact six-lane followup ELF and controller pin; receipts: `R4DIAG_ALSACH_NEW_WAKEFREE_BINARY_INSTALLED`, `R4DIAG_ALSACH_STAGED_READY_SEPARATE_LIVE`, `R4DIAG_REMOTE_VERIFIED`, `R4DIAG_STOCK_RUNNING`. Then separate `--live` trial **did not reach turn 2**:
+
+```text
+JACOB_STREAM_WAKE
+JACOB_DIALOGUE_HELLO_MS=3019
+JACOB_DIALOGUE_INPUT_END_FALLBACK
+JACOB_DIALOGUE_INPUT_NUMERIC_FRAMES=120 INPUT_NUMERIC_MEAN=0 INPUT_NUMERIC_PEAK=12 INPUT_NUMERIC_NONZERO=22 INPUT_NUMERIC_ABOVE50=0 INPUT_NUMERIC_ABOVE200=0 INPUT_NUMERIC_ABOVE450=0 INPUT_NUMERIC_VOICED=0
+JACOB_DIALOGUE_INPUT_STOP_SENT
+JACOB_DIALOGUE_SOURCE_RELEASE_TRIGGER_INPUT_END
+JACOB_DIALOGUE_SOURCE_RELEASE_ACK
+JACOB_DIALOGUE_BACKEND_CLOSED_BEFORE_STT_CLOSE_CODE=-1
+JACOB_AUTO_CONNECTOR_ERROR: failed to get reader: failed to read frame header: EOF
+JACOB_V2_RESTORE=stock_processes_and_config_verified
+JACOB_V2_RESTORE=confirmed
+```
+
+**Facts:** no `STT`, no `TTS`, no first spoken reply, `R4DIAG_FOLLOWUP_NOT_READY`, and **no `JACOB_FOLLOWUP_ALSA_CH0..CH5` metrics**, because followup source was never started. The installed six-channel ELF was **not tested**, only verified. `CLOSE_CODE=-1` is missing formal WebSocket Close frame, not a server error reason. First capture showed wake preroll **209 ms** (prior successful first turn had **247 ms**); first-turn audio sampled by Go for 120 packets was almost entirely zero.
+
+**New plausible, testable timing issue:** existing `jacob_stream_capture.rs` only activates streaming on `FrontendEvent::Wake` and initially submits ~209 ms of VQE preroll. Therefore if the owner says **entire sentence** “Алиса, почему снег белый?” continuously at the early phone prompt *before wake receipt*, the actual question can be partly or largely past before stream activation; local Go records near-zero following audio even though spotter correctly recognized “Алиса”. This is a source-based **hypothesis**, not a proven fact about the user's speaking speed or cloud ASR. First TTS in the previous physical trial with similarly low Go levels makes the backend non-deterministic too. Don't infer root cause from `mean 0` alone because input mean covers post-wake PCM and may miss words in wake-adjacent preroll.
+
+**Next controlled physical test when phone charged:** retain already-stage six-lane and current Go untouched; use existing verified `bash "$HOME/jacob-r4diag/r4diag-phone.sh" --live`; say **only wake word** “Алиса” in response to first phone prompt, then **after the printed confirmation** “ДЖЕЙКОБ УСЛЫШАЛ ПРОБУЖДЕНИЕ” immediately ask “Почему снег белый?” as a separate sentence (without repeating wake word). For second turn, wait for the **phone** “ВТОРОЙ ВОПРОС БЕЗ «АЛИСА»...” prompt, then ask followup immediately. This isolates wake/question overlap from physical lane dropout without changing code, thresholds or safeguards. If first still shows mean ~0, per-lane first-turn probe becomes necessary before another voice trial; repeated identical live tests are unhelpful.
+
+Battery had been 7% before trials, so no additional SSH/voice runs until externally powered; stock restored confirmed.
+
