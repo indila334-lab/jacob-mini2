@@ -32,8 +32,12 @@ def one(s,a,b):
     return s.replace(a,b,1)
 
 def front_patch(s):
-    if not all(s.count(x)==1 for x in FRONT_REQ):
-        raise ValueError("materialized source lacks exact rawdiag inputs")
+    # Levels appears twice by design: once in the enum declaration and once
+    # at its send site. Other anchors must remain unique.
+    for anchor in FRONT_REQ:
+        expected = 2 if anchor == "FrontendEvent::Levels {" else 1
+        if s.count(anchor) != expected:
+            raise ValueError(f"rawdiag frontend anchor count {s.count(anchor)} not {expected}: {anchor[:65]}")
     s=one(s,
 '''        vqe_peak: u32,
     },''',
