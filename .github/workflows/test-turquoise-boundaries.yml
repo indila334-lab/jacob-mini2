@@ -1,0 +1,30 @@
+name: Advisory turquoise numeric boundary audit tests (no device)
+on:
+  push:
+    paths:
+      - "scripts/audit_runtime_boundaries.py"
+      - "scripts/test_audit_runtime_boundaries.py"
+      - "docs/TURQUOISE_BOUNDARIES.md"
+      - ".github/workflows/test-turquoise-boundaries.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit-unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Numeric gate audit has tests, but does NOT veto device experiments
+        run: |
+          set -euo pipefail
+          python3 -m unittest scripts/test_audit_runtime_boundaries.py -v
+          python3 scripts/audit_runtime_boundaries.py <<'LOG' | tee /tmp/turquoise-review.txt
+          JACOB_FOLLOWUP_GATE_CAL_MEAN=135
+          JACOB_FOLLOWUP_GATE_LISTEN_PEAK=99
+          JACOB_FOLLOWUP_GATE_ABOVE_THRESHOLD=0
+          LOG
+          grep -q '270' /tmp/turquoise-review.txt
+          grep -q 'НАШ БЛОКЕР' /tmp/turquoise-review.txt
+          echo TURQUOISE_BOUNDARY_AUDIT_8_TESTS_PASS
+          echo TURQUOISE_NEVER_BLOCKS_OTHER_WORKFLOWS=yes
