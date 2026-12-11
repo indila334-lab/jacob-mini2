@@ -69,3 +69,7 @@ JACOB_V2_RESTORE=confirmed
 
 Battery had been 7% before trials, so no additional SSH/voice runs until externally powered; stock restored confirmed.
 
+
+## Owner correction, 2026-12-11 08:28 UTC: first-turn pause already used, reject timing explanation
+
+User explicitly clarified that **on every first attempt** she says the wake word "Алиса", naturally pauses **one to two seconds**, then asks the full question. This is her long-standing normal routine with the stock assistant. An almost instant phone wake-receipt marker does not mean that she spoke the entire question before wake activation. **Discard the prior proposal that she should merely split the wake word and question: this controlled distinction was already present in failed and successful trials.** Do not ask for another identical `--live` based on a timing explanation. The first-turn Go post-VQE envelope stayed near zero in repeated tests; even a successful STT occurred with a near-zero mean level, so the scalar levels are insufficient to establish the cloud backend's actual recognized audio. The only six-lane diagnostic currently staged is for **follow-up turn 2**; it cannot report microphone lanes when the first turn aborts. Next code-level evidence should add numeric per-lane ALSA observations in **first** Rust capture before wake and after wake, preserving existing speech, wake, mute, ACK and stock restoration semantics. A physical retest should occur only after a distinct, tested diagnostic change, not by altering how the owner talks.
