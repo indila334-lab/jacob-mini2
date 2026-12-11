@@ -1,0 +1,51 @@
+name: Build R4 first-turn Mini2 ALSA per-lane before/after wake diagnostic
+on:
+  push:
+    paths:
+      - "firstturn/jacob_stream_capture.rs"
+      - "firstturn/firstturn_levels_overlay.py"
+      - "firstturn/build-firstturn-capture.sh"
+      - ".github/workflows/build-r4diag-firstmic-probe.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Confirm pinned source and non-recording overlay syntax
+        run: |
+          set -euo pipefail
+          python3 -m py_compile firstturn/firstturn_levels_overlay.py
+          bash -n firstturn/build-firstturn-capture.sh
+          test "$(git hash-object firstturn/jacob_stream_capture.rs)" = "dbded244e8574c4a33c89182af517d8a10f343c6"
+          echo R4_FIRSTMIC_SOURCE_AND_OVERLAY_SYNTAX_PASS
+      - name: Install pinned ARMv7hf build tools
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.99.1 --profile minimal --target armv7-unknown-linux-gnueabihf
+          rustup override set 1.99.1
+          cargo install cargo-zigbuild --version 0.24.0 --locked
+          python3 -m venv "$RUNNER_TEMP/jacob-zig"
+          "$RUNNER_TEMP/jacob-zig/bin/pip" install ziglang==0.14.1
+          zig_path=$("$RUNNER_TEMP/jacob-zig/bin/python" -c 'import pathlib, ziglang; print(pathlib.Path(ziglang.__file__).parent / "zig")')
+          test "$("$zig_path" version)" = 0.14.1
+          echo "CARGO_ZIGBUILD_ZIG_PATH=$zig_path" >> "$GITHUB_ENV"
+          echo "CARGO_ZIGBUILD_PYTHON_PATH=/nonexistent/python3" >> "$GITHUB_ENV"
+      - name: Apply exact-pin R4 diagnostic overlay and run Rust tests and ARM build
+        run: |
+          set -euo pipefail
+          bash firstturn/build-firstturn-capture.sh "$RUNNER_TEMP/r4firstmic"
+          ( cd "$RUNNER_TEMP/r4firstmic" && sha256sum -c SHA256SUMS )
+          mkdir -p r4firstmic-build
+          cp "$RUNNER_TEMP/r4firstmic/"{jacob_stream_capture,SHA256SUMS,LICENSE,corresponding-source.tar.gz} r4firstmic-build/
+          sha256sum r4firstmic-build/jacob_stream_capture
+          echo R4_FIRSTMIC_6_LANE_BEFORE_AFTER_WAKE_ARMHF_BUILD_VERIFIED
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jacob-r4diag-firstmic-alsa-levels-armhf
+          path: r4firstmic-build/
+          retention-days: 7
+          if-no-files-found: error
