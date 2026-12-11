@@ -1,0 +1,26 @@
+name: R4diagnostic stage numerics with R2-R4 rollback and phone SHA alignment
+on:
+  push:
+    paths:
+      - "r4diag/install_firstinput_numeric_from_termux.sh"
+      - "r4diag/patch_phone_new_go_digest.py"
+      - "r4diag/test_phone_new_go_digest.py"
+      - "r4diag/test_firstinput_numeric_stage.py"
+      - ".github/workflows/test-firstinput-numeric-stage.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  no-device:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate exact phone version, reversible patch, remote transaction
+        run: |
+          set -euo pipefail
+          bash -n r4diag/install_firstinput_numeric_from_termux.sh
+          python3 -m py_compile r4diag/patch_phone_new_go_digest.py
+          python3 -m unittest r4diag/test_phone_new_go_digest.py r4diag/test_firstinput_numeric_stage.py -v
+          echo R4_FIRSTINPUT_NUMERIC_STAGE_HOST_PASS
+          echo R4_FIRSTINPUT_NUMERIC_STAGE_NO_DEVICE_TEST=yes
