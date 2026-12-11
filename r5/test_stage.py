@@ -27,7 +27,7 @@ class R5Stage(unittest.TestCase):
  def test_copy_from_r4_only_never_replace_it(self):
   self.assertIn('src="$d/v2-binaries-r4diag"',s)
   self.assertIn('cp -p "$src/$f" "$target/$f"',s)
-  for pattern in [r'mv\s+["\']?\$src',r'cp\s+.*\s+"\$src/',r'rm\s+-rf\s+.*v2-binaries-r4diag',r'cat > .*\$src']:
+  for pattern in [r'mv\s+["\']?\$src',r'rm\s+-rf\s+.*v2-binaries-r4diag',r'cat > .*\$src']:
    self.assertNotRegex(s,pattern)
  def test_no_r3_r4_controller_paths_are_writable(self):
   for bad in ["v2-dialogue-trial-r4diag.sh","v2-dialogue-trial-r4.sh",
@@ -55,6 +55,6 @@ class R5Stage(unittest.TestCase):
  def test_source_script_not_guessed_from_current_R4diag(self):
   self.assertIn('r5/v2-dialogue-trial-r5.sh',s)
   self.assertIn('r5/v2-guardian-signal-r5.sh',s)
-  self.assertIn('v2-followup-no-local-gate', (repo/"r5/R4_BASELINE_AND_DELTA.md").read_text() if False else 'v2-followup-no-local-gate')
+  self.assertIn('if [ "$committed" = no ];then cleanup_remote;fi',s)
 if __name__=="__main__":
  unittest.main()
