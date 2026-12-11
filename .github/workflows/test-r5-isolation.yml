@@ -6,6 +6,7 @@ on:
       - "r5/v2-guardian-signal-r5.sh"
       - "r5/device-dialogue-r5.go"
       - "r5/test_controller_paths.py"
+      - "r5/test_diagnostic_runtime.py"
       - ".github/workflows/test-r5-isolation.yml"
   workflow_dispatch:
 permissions:
@@ -19,6 +20,6 @@ jobs:
       - name: Validate R5 only paths, baseline pinned hashes, 3/16 turn budgets
         run: |
           set -euo pipefail
-          python3 -m unittest r5/test_controller_paths.py -v
+          python3 -m unittest r5/test_controller_paths.py r5/test_diagnostic_runtime.py -v
           echo R5_CONTROLLER_AND_GUARDIAN_ISOLATION_HOST_PASS
           echo R5_NO_DEVICE_MODIFICATIONS=yes
