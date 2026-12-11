@@ -52,7 +52,7 @@ remote "set -eu;
   [ \"\$(sha256sum '$fix' | cut -d ' ' -f 1)\" = '$oldsha' ];
   [ -f '$oldr4' ] && [ ! -L '$oldr4' ];
   [ -f '$base/jacob-auto-connector-arm' ] && [ ! -L '$base/jacob-auto-connector-arm' ];
-  [ "\$(sha256sum '$base/jacob-auto-connector-arm' | cut -d ' ' -f 1)" = '$gosha' ];
+  [ \"\$(sha256sum '$base/jacob-auto-connector-arm' | cut -d ' ' -f 1)\" = '$gosha' ];
   [ \"\$(sha256sum '$oldr4' | cut -d ' ' -f 1)\" = '$legacysha' ];
   [ -d '$trial' ] && [ ! -L '$trial' ];
   [ -f '$trial/restored' ];
