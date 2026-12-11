@@ -1,0 +1,239 @@
+#!/bin/sh
+# R5 ISOLATED: owner-initiated experimental multi-turn XiaoZhi. No firmware or persistent install.
+# From pinned historic controller skeleton, NOT assumed to be exact current R4diag.
+set -eu
+umask 077
+stage=${2:-}
+case "$stage" in /dev/shm/jacob-frontend.*) ;; *) exit 2 ;; esac
+suffix=${stage#/dev/shm/jacob-frontend.}
+case "$suffix" in ''|*[!A-Za-z0-9]*) exit 2 ;; esac
+[ -d "$stage" ] && [ ! -L "$stage" ]
+d="$stage/v2-dialogue-trial-r5"
+q=/system/vendor/quasar/q
+bin_dir="$stage/v2-binaries-r5"
+connector="$bin_dir/jacob-auto-connector-arm"
+gpio=/sys/class/gpio/gpio414/value
+root=/system/vendor/quasar
+say() { echo "$*"; }
+die() { say "JACOB_CONVERSATION_ERROR=$1"; exit 1; }
+identity() {
+ case "${1:-}" in ''|*[!0-9]*) return 1 ;; esac
+ [ "$1" -gt 1 ] || return 1
+ line=$(cat "/proc/$1/stat" 2>/dev/null) || return 1
+ rest=${line##*) }
+ set -- $rest
+ [ "$#" -ge 20 ] && [ "$1" != Z ] && [ "$1" != X ] || return 1
+ shift 19
+ printf '%s\n' "$1"
+}
+same() { [ -n "$2" ] && [ "$(identity "$1" 2>/dev/null || true)" = "$2" ]; }
+# Bound the R5 smoke, don't confuse SOFT time budgets with provider blocks.
+turns=${JACOB_R5_TURNS:-3}
+case "$turns" in ''|*[!0-9]*) echo "JACOB_R5_SOFT_TURNS_INVALID actual=$turns expected=1..16";exit 2;; esac
+[ "$turns" -ge 1 ] && [ "$turns" -le 16 ] || { echo "JACOB_R5_SOFT_TURNS_INVALID actual=$turns expected=1..16";exit 2; }
+# Per turn Go max=125 s, shell adds 30, R5 watcher adds 120.
+go_budget=$((125 * turns + 50))
+controller_budget=$((go_budget + 30))
+guardian_budget=$((go_budget + 120))
+private_config() {
+ [ -f "$d/client.json" ] && [ ! -L "$d/client.json" ] || return 1
+ # Some Mini 2 firmware images omit stat. Check POSIX ls mode field instead.
+ # The Go client independently validates regular file and permission bits.
+ LC_ALL=C ls -ld "$d/client.json" | awk 'NR==1 {ok=($1=="-rw-------")} END {exit !ok}'
+}
+muted() { [ "$(cat "$gpio" 2>/dev/null || true)" != 1 ]; }
+stock_up() { pidof maind >/dev/null 2>&1 && pidof quasar_launcher2 >/dev/null 2>&1; }
+stock_down() { ! pidof maind >/dev/null 2>&1 && ! pidof quasar_launcher2 >/dev/null 2>&1 && ! pidof begemot >/dev/null 2>&1; }
+stock_config() {
+ [ -f "$root/.leon-voice-stock.cfg" ] && [ -f "$root/.leon-voice-stock.sha256" ] &&
+ [ "$(cat "$root/.leon-voice-stock.sha256")" = "$(sha256sum "$root/.leon-voice-stock.cfg" | cut -d ' ' -f 1)" ] &&
+ cmp -s "$root/quasar.cfg" "$root/.leon-voice-stock.cfg" &&
+ [ ! -e "$root/.leon-voice-trial.pending" ] && [ ! -L "$root/.leon-voice-trial.pending" ]
+}
+# V2 trials are isolated: no changes to the earlier controller.
+verify_binary() {
+ name=$1; digest=$2
+ p="$bin_dir/$name"
+ [ -f "$p" ] && [ ! -L "$p" ] && [ -x "$p" ] &&
+ [ "$(sha256sum "$p" | cut -d ' ' -f 1)" = "$digest" ]
+}
+preflight() {
+ # Check live R4diag receipt when present but do not use old R2/R3 selftests
+ # as a gate. The R4diag physical two-turn success is separately documented.
+ [ -f "$stage/v2-guardian-signal-r5.sh" ] && [ ! -L "$stage/v2-guardian-signal-r5.sh" ] && sh -n "$stage/v2-guardian-signal-r5.sh" || die R5_HARD_GUARDIAN_MISSING
+ [ -f "$stage/v2-dialogue-trial-r4diag/restored" ] || say "JACOB_R5_PRIOR_R4_RESTORED_RECEIPT=not_found_warning"
+ [ -x "$q" ] && sh -n "$q" && grep -Eq '^[[:space:]]*stop\)' "$q" && grep -Eq '^[[:space:]]*start\)' "$q" || die q_contract
+ verify_binary jacob_stream_capture b66d670740ef6d252c870902b599babab2630058b1365b80385b6c223fb9b57c || die rust_digest
+ verify_binary jacob-auto-connector-arm 59e9f83fcc77cafbe08aa34aa2709fe148e24a22812f621f375e668d7f2814dd || die go_digest
+ verify_binary jacob_followup_capture 76244322abcada4d078c9afbad1f0cf154607c84f4fefb23c133c86fd322a7d6 || die followup_digest
+ verify_binary pcm-output-armhf 937407f7d34aadfa35659d7a680fc625e5893b361659918becfe7b57b4a49bf2 || die alsa_digest
+ [ -r /etc/ssl/certs/ca-certificates.crt ] || die ca_missing
+ stock_config && stock_up || die stock_not_ready
+ ! muted || die mic_muted_or_unknown
+ [ ! -e /dev/shm/jacob-independent-capture.lock ] || die capture_lock_exists
+# Allow a bounded pre-stop margin while stock Alice still owns most RAM.
+ # Physical read-only check 2026-12-10: MemAvailable=18568 kB before stock shutdown.
+ # The strict >=30000 kB post-stop and >=12000 kB in-turn checks remain.
+ awk '/^MemAvailable:/ {ok=($2>=16000)} END {exit !ok}' /proc/meminfo || die low_memory_before_stop
+ df -k /dev/shm | awk 'NR==2 {ok=($4>=12000)} END {exit !ok}' || die low_tmpfs
+}
+# Bounded child handling; only signal a process with verified PID/start ticks.
+child= token=
+start_child() {
+ "$@" &
+ child=$!
+ token=$(identity "$child" 2>/dev/null || true)
+}
+child_live() { [ -n "$child" ] && same "$child" "$token"; }
+stop_child() {
+ if child_live; then
+  kill -TERM "$child" 2>/dev/null || true
+  sleep 4
+  if child_live; then kill -KILL "$child" 2>/dev/null || true; sleep 1; fi
+ fi
+ ! child_live || return 1
+ if [ -n "$child" ]; then wait "$child" 2>/dev/null || true; fi
+ child= token=
+}
+await_child() {
+ max=$1
+ n=0
+ while child_live && [ "$n" -lt "$max" ]; do sleep 1; n=$((n+1)); done
+ if child_live; then stop_child; return 124; fi
+ rc=0
+ wait "$child" || rc=$?
+ child= token=
+ return "$rc"
+}
+
+# Independent V2 detached owner of trial and recovery.
+restore() {
+ final_rc=$?
+ trap - EXIT INT TERM
+ set +e
+ stop_child
+ child_rc=$?
+ rm -f "$d/client.json"
+ if [ "$child_rc" -ne 0 ]; then
+  say JACOB_V2_RESTORE=launcher_child_stop_failed
+  final_rc=1
+ fi
+ if [ -f "$d/stock-stop-attempted" ]; then
+  if ! pidof quasar_launcher2 >/dev/null 2>&1; then
+   say JACOB_V2_RESTORE=starting_stock
+   start_child "$q" start
+   n=0
+   while child_live && ! stock_up && [ "$n" -lt 25 ]; do sleep 1; n=$((n+1)); done
+   if child_live; then
+    say JACOB_V2_Q_START=still_running
+    child= token=
+   else
+    start_rc=0
+    await_child 1 || start_rc=$?
+    say "JACOB_V2_Q_START_EXIT=$start_rc"
+   fi
+  fi
+  n=0
+  while ! stock_up && [ "$n" -lt 35 ]; do sleep 1; n=$((n+1)); done
+ fi
+ if stock_up && stock_config; then
+  say JACOB_V2_RESTORE=stock_processes_and_config_verified
+  : > "$d/restored"
+  : > "$d/guardian-finished"
+  [ ! -d /dev/shm/jacob-independent-capture.lock ] || rmdir /dev/shm/jacob-independent-capture.lock
+ else
+  say JACOB_V2_RESTORE=FAILED
+  final_rc=1
+ fi
+ echo "$final_rc" > "$d/exit"
+ exit "$final_rc"
+}
+case "$1" in
+ launch)
+  [ "${JACOB_R5_OPTIN:-}" = yes_r5_multiturn ] || die R5_HARD_EXPLICIT_OPTIN_REQUIRED
+  preflight
+  mkdir "$d" || die already_attempted
+  if ! cat > "$d/client.json"; then rm -f "$d/client.json"; die config_transfer; fi
+  if [ ! -s "$d/client.json" ] || [ "$(wc -c < "$d/client.json")" -gt 8192 ]; then
+   rm -f "$d/client.json"; die config_size
+  fi
+  chmod 600 "$d/client.json" || { rm -f "$d/client.json"; die chmod_failed; }
+  private_config || { rm -f "$d/client.json"; die config_permissions; }
+  JACOB_V2_INTERNAL=yes JACOB_R5_TURNS="$turns" nohup setsid sh "$stage/v2-dialogue-trial-r5.sh" detached "$stage" </dev/null >"$d/controller.log" 2>&1 &
+  n=0
+  while [ ! -f "$d/armed" ] && [ ! -f "$d/exit" ] && [ "$n" -lt 10 ]; do sleep 1; n=$((n+1)); done
+  if [ ! -f "$d/armed" ]; then
+   cat "$d/controller.log" 2>/dev/null || true
+   die controller_not_armed
+  fi
+  say JACOB_V2_CONTROLLER=detached
+  ;;
+ detached)
+  [ "$JACOB_V2_INTERNAL" = yes ] || die internal_only
+  trap 'rm -f "$d/client.json"; echo 1 > "$d/exit"' EXIT
+  preflight
+  private_config || die config_permissions
+  mkdir /dev/shm/jacob-independent-capture.lock || die lock_busy
+  trap restore EXIT
+  trap 'exit 143' INT TERM
+  # Dedicated watcher sees the real detached V2 controller PID/start ticks.
+  # Signal-only mode: this is NOT YET autonomous stock recovery.
+  owner_start=$(identity "$$") || die guard_controller_identity
+  nohup setsid sh "$stage/v2-guardian-signal-r5.sh" watch "$d" "$" "$owner_start" "$guardian_budget" </dev/null >"$d/guardian.log" 2>&1 &
+  armed=0
+  n=0
+  while [ ! -f "$d/guardian-armed" ] && [ "$n" -lt 6 ]; do sleep 1; n=$((n+1)); done
+  [ -f "$d/guardian-armed" ] || die guardian_not_armed
+  : > "$d/armed"
+  : > "$d/stock-stop-attempted"
+  start_child "$q" stop
+  stop_rc=0
+  await_child 20 || stop_rc=$?
+  say "JACOB_V2_Q_STOP_EXIT=$stop_rc"
+  [ "$stop_rc" != 124 ] || die q_stop_timeout
+  n=0
+  while ! stock_down && [ "$n" -lt 8 ]; do sleep 1; n=$((n+1)); done
+  stock_down || die stock_still_running
+  say JACOB_V2_STOCK_STOPPED=yes
+  ! muted || die mic_muted_or_unknown_after_stop
+  awk '/^MemAvailable:/ {ok=($2>=30000)} END {exit !ok}' /proc/meminfo || die low_memory_after_stop
+  [ "$(cat /proc/asound/card0/pcm0p/sub0/status 2>/dev/null)" = closed ] || die playback_not_idle
+  say JACOB_V2_TURN_BEGIN
+  start_child env LEON_XIAOZHI_CONFIG="$d/client.json" JACOB_DIALOGUE_OPTIN=yes_r5_multiturn JACOB_R5_MAX_TURNS="$turns" SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt GOMAXPROCS=1 GOMEMLIMIT=24MiB "$connector" --auto-device-dialogue "$bin_dir"
+  [ -n "$token" ] || die launcher_identity
+  # Permit the independent guardian to stop ONLY this launcher if controller dies.
+  printf '%s %s\n' "$child" "$token" > "$d/launcher.owner" || die launcher_owner_record_failed
+  elapsed=0
+  while child_live; do
+   ! muted || die mic_muted_during_turn
+   stock_down || die stock_restarted_during_turn
+   awk '/^MemAvailable:/ {ok=($2>=12000)} END {exit !ok}' /proc/meminfo || die low_memory_during_turn
+   [ "$elapsed" -lt "$controller_budget" ] || die "R5_SOFT_CONVERSATION_DEADLINE_actual_${elapsed}_expected_${controller_budget}"
+   sleep 1
+   elapsed=$((elapsed+1))
+  done
+  turn_rc=0
+  await_child 1 || turn_rc=$?
+  say "JACOB_V2_LAUNCHER_EXIT=$turn_rc"
+  [ "$turn_rc" -eq 0 ] || die launcher_failed
+  # Acceptance target 3+ is a SOFT report, not a platform refusal.
+  finished=$(sed -n 's/^JACOB_DIALOGUE_TURNS_COMPLETED=\([0-9][0-9]*\)$/\1/p' "$d/controller.log" | tail -n 1)
+  case "$finished" in ''|*[!0-9]*) die R5_HARD_MISSING_COMPLETED_TURNS;; esac
+  [ "$finished" -ge 1 ] && [ "$finished" -le "$turns" ] || die R5_HARD_INVALID_COMPLETED_TURNS
+  if [ "$finished" -lt 3 ]; then say "JACOB_R5_SOFT_THREE_TURN_ACCEPTANCE=not_yet ($finished)"; fi
+  if [ "$finished" -ge 3 ]; then say "JACOB_R5_THREE_TURN_ACCEPTANCE=pass"; fi
+  ! muted || die mic_muted_after_turn
+  say JACOB_V2_AUDIO_PATH=success
+  ;;
+ status)
+  [ -d "$d" ] || die not_launched
+  cat "$d/controller.log"
+  if [ -f "$d/exit" ]; then
+   if [ -f "$d/restored" ]; then say JACOB_V2_RESTORE=confirmed
+   else say JACOB_V2_RESTORE=NOT_CONFIRMED; exit 1; fi
+   [ "$(cat "$d/exit")" = 0 ] || exit 1
+   say JACOB_V2_TRIAL_COMPLETE
+  else say JACOB_V2_TRIAL=running; exit 2; fi
+  ;;
+ *) exit 2 ;;
+esac
