@@ -57,6 +57,8 @@ def main(args):
         ("r5/auto-connector-r4diag_test.go","auto-connector_test.go",False),
         ("r5/device-dialogue-r5.go","device-dialogue.go",False),
         ("r5/device-dialogue-r5_test.go","device-dialogue-r5_test.go",False),
+        ("r5/ready-sideband.go","ready-sideband.go",False),
+        ("r5/ready-sideband_test.go","ready-sideband_test.go",False),
         ("connector/device-dialogue_test.go","device-dialogue_test.go",False),
     ]:
         path=dest/name
