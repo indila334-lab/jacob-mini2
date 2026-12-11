@@ -939,6 +939,7 @@ func TestR4ServerEOFWithoutSTTAfterListenStopFailsClosed(t *testing.T){
  // Emulates only the observed sequence: remote closes WebSocket after a
  // bounded manual input stop with no STT/TTS. Never claim backend root cause.
  done:=make(chan error,1)
+ sourceReleased:=make(chan struct{})
  srv:=httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter,r *http.Request){
   done<-func()error{
    w,e:=websocket.Accept(rw,r,nil);if e!=nil{return e};defer w.CloseNow()
@@ -960,6 +961,9 @@ func TestR4ServerEOFWithoutSTTAfterListenStopFailsClosed(t *testing.T){
     return errors.New("unexpected control frame")
    }
    if frames!=autoAckInputMax{return fmt.Errorf("frames sent %d expected %d",frames,autoAckInputMax)}
+   // Model the actual order: our source-release ACK is complete BEFORE
+   // remote EOF. Avoid imposing race-dependent test event scheduling.
+   select{case <-sourceReleased:case <-c.Done():return errors.New("source not released before remote EOF")}
    // Abrupt close intentionally reproduces reported EOF, NOT the specific
    // real backend reason. Keep the test local.
    return nil
@@ -976,7 +980,7 @@ func TestR4ServerEOFWithoutSTTAfterListenStopFailsClosed(t *testing.T){
  e=autoTurnWithSeparatePlayerStart(ctx,sess,
   func(_ context.Context,b []byte)(int,error){clear(b);return len(b),nil},
   func(_ context.Context,b []byte)(int,error){written+=len(b);return len(b),nil},
-  func(context.Context)error{released++;return nil},
+  func(context.Context)error{released++;close(sourceReleased);return nil},
   func(context.Context)error{started++;return nil},
   func()bool{return true},
   mark)
