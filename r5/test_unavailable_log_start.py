@@ -81,7 +81,7 @@ class R5LaunchLostLog(unittest.TestCase):
  def test_launch_is_observer_only_and_not_soft_success(self):
   self.assertIn('controller_log_target=/dev/null',LAUNCH)
   self.assertIn('nohup setsid sh "$stage/v2-dialogue-trial-r5.sh" detached',LAUNCH)
-  self.assertIn('[ -f "$d/armed" ]',LAUNCH)
+  self.assertIn('[ ! -f "$d/armed" ]',LAUNCH)
   self.assertIn('R5_CONTROLLER_NOT_ARMED actual=missing expected=armed',LAUNCH)
   self.assertNotIn('die controller_log_unwritable',LAUNCH)
 if __name__=="__main__":
