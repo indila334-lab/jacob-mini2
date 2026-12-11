@@ -97,7 +97,7 @@ preflight() {
  [ -f "$stage/v2-dialogue-trial-r4diag/restored" ] || say "JACOB_R5_PRIOR_R4_RESTORED_RECEIPT=not_found_warning"
  [ -x "$q" ] && sh -n "$q" && grep -Eq '^[[:space:]]*stop\)' "$q" && grep -Eq '^[[:space:]]*start\)' "$q" || die q_contract
  verify_binary jacob_stream_capture b66d670740ef6d252c870902b599babab2630058b1365b80385b6c223fb9b57c || die rust_digest
- verify_binary jacob-auto-connector-arm 59e9f83fcc77cafbe08aa34aa2709fe148e24a22812f621f375e668d7f2814dd || die go_digest
+ verify_binary jacob-auto-connector-arm 8e0cd2527d0f9235b3fcc92f13132c9f4a957434f86f959e0fbb50ee73400716 || die go_digest
  verify_binary jacob_followup_capture 76244322abcada4d078c9afbad1f0cf154607c84f4fefb23c133c86fd322a7d6 || die followup_digest
  # The owner physically proved R4diag's player; its actual SHA was NOT
  # published with that receipt. Compare the R5 copy to the existing R4diag
