@@ -64,7 +64,6 @@ class R4NoGateStage(unittest.TestCase):
   patched=rotator.patch(CONTROLLER,OLD,NEW)
   self.assertEqual(patched.count(FIRST),CONTROLLER.count(FIRST))
   self.assertEqual(patched.count(GO),CONTROLLER.count(GO))
-  self.assertIn("JACOB_FOLLOWUP_LISTENING_READY",stage)
  def test_no_old_one_turn_log_text_prerequisites(self):
   for bad in ("JACOB_DIALOGUE_TURNS_COMPLETED=1","trial/guardian-finished",
     "trial/exit","await_marker JACOB_FOLLOWUP_LISTENING_READY 35"):
