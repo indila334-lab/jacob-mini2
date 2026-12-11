@@ -1,0 +1,35 @@
+name: Export exact green R5 ARM gzip for authorized Git blob publication
+on:
+  push:
+    paths:
+      - ".github/workflows/export-r5-arm-verified-gzip.yml"
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Fetch green ARM build, verify uncompressed binary and serialize gzip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run=48764048941
+          head=5aa4e302c021581c1a0756d60de6d408015c3252
+          sha=8e0cd2527d0f9235b3fcc92f13132c9f4a957434f86f959e0fbb50ee73400716
+          test "$(gh run view "$run" -R "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)" = success
+          test "$(gh run view "$run" -R "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = "$head"
+          gh run download "$run" -R "$GITHUB_REPOSITORY" -n jacob-auto-connector-arm-r5-multiturn-isolated -D artifact
+          printf '%s  %s\n' "$sha" artifact/jacob-auto-connector-arm | sha256sum -c -
+          file artifact/jacob-auto-connector-arm | grep -q 'ELF 32-bit.*ARM'
+          gzip -9 -n -c artifact/jacob-auto-connector-arm > jacob-auto-connector-arm.gz
+          echo R5_EXACT_ARM_GZIP_SHA256=$(sha256sum jacob-auto-connector-arm.gz | cut -d ' ' -f 1)
+          echo R5_EXACT_ARM_GZIP_GIT_BLOB=$(git hash-object jacob-auto-connector-arm.gz)
+          echo R5_ARM_GZIP_BASE64_BEGIN
+          base64 -w 120 jacob-auto-connector-arm.gz
+          echo
+          echo R5_ARM_GZIP_BASE64_END
+          echo R5_EXACT_ARM_EXPORT_COMPLETE=yes
