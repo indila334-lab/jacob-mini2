@@ -4,6 +4,9 @@ on:
     paths:
       - "r5/stage-r5-from-termux.sh"
       - "r5/test_stage.py"
+      - "r5/test_pinned_downloads.py"
+      - "r5/v2-dialogue-trial-r5.sh"
+      - "r5/v2-guardian-signal-r5.sh"
       - ".github/workflows/test-r5-stage.yml"
   workflow_dispatch:
 permissions:
@@ -18,6 +21,6 @@ jobs:
         run: |
           set -euo pipefail
           bash -n r5/stage-r5-from-termux.sh
-          python3 -m unittest r5/test_stage.py -v
-          echo R5_STAGE_12_HOST_TESTS_PASS
+          python3 -m unittest r5/test_stage.py r5/test_pinned_downloads.py -v
+          echo R5_STAGE_HOST_AND_ACTUAL_REMOTE_DOWNLOADS_PASS
           echo R5_STAGE_HARDWARE_UNTOUCHED=yes
