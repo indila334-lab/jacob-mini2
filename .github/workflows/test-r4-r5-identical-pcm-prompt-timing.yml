@@ -1,0 +1,56 @@
+name: R4diag vs R5 same synthetic PCM and readiness timing (offline)
+on:
+  push:
+    paths:
+      - "r5/synthetic-r4-r5-input_probe_test.go"
+      - "r5/test_prompt_timing_lab.py"
+      - "r5/run-r5-from-termux.sh"
+      - "r5/ready-sideband.go"
+      - "r5/auto-connector-r4diag.go"
+      - "r5/prepare-r5-source.py"
+      - "r5/device-dialogue-r5.go"
+      - "r4diag/install_ready_diag_from_termux.sh"
+      - ".github/workflows/test-r4-r5-identical-pcm-prompt-timing.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare-no-device:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - name: R4diag/R5 exact source and virtual phone prompt timing
+        run: |
+          set -euo pipefail
+          python3 -m unittest r5/test_prompt_timing_lab.py -v
+      - name: Materialize BOTH pinned Go supervisors independently
+        run: |
+          set -euo pipefail
+          upstream=c6abbdff4c680ba63192d15edd2d3f44bb50b0db
+          git init -q "$RUNNER_TEMP/quasar"
+          git -C "$RUNNER_TEMP/quasar" fetch --depth 1 https://github.com/skrashevich/quasar-bridge.git "$upstream"
+          git -C "$RUNNER_TEMP/quasar" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/quasar" rev-parse HEAD)" = "$upstream"
+          python3 connector/overlay/apply_overlay.py "$RUNNER_TEMP/quasar"
+          python3 connector/overlay/build_audio_connector.py "$RUNNER_TEMP/quasar" "$RUNNER_TEMP/r4"
+          python3 connector/overlay/build_audio_connector.py "$RUNNER_TEMP/quasar" "$RUNNER_TEMP/r5"
+          test "$(git hash-object r5/auto-connector-r4diag.go)" = 825ad137e1c15ca51f0cdfd2d52716ed566fee87
+          test "$(git hash-object connector/device-dialogue.go)" = 1cac5541ce62a7b6af7ca432a0d19d492ebdb652
+          cp r5/auto-connector-r4diag.go "$RUNNER_TEMP/r4/main.go"
+          cp connector/device-dialogue.go "$RUNNER_TEMP/r4/device-dialogue.go"
+          cp r5/auto-connector-r4diag_test.go "$RUNNER_TEMP/r4/auto-connector_test.go"
+          cp connector/device-dialogue_test.go "$RUNNER_TEMP/r4/device-dialogue_test.go"
+          python3 r5/prepare-r5-source.py "$GITHUB_WORKSPACE" "$RUNNER_TEMP/r5"
+          cp r5/synthetic-r4-r5-input_probe_test.go "$RUNNER_TEMP/r4/synthetic_input_test.go"
+          cp r5/synthetic-r4-r5-input_probe_test.go "$RUNNER_TEMP/r5/synthetic_input_test.go"
+          echo SYNTH_R4DIAG_TEST
+          ( cd "$RUNNER_TEMP/r4" && go mod tidy && go test -count=1 -run 'TestR4R5ExactSyntheticInputToManualStop|TestAutoAckManualStopCompletesDelayedBackend' -v . )
+          echo SYNTH_R5_TEST
+          ( cd "$RUNNER_TEMP/r5" && go mod tidy && go test -count=1 -run 'TestR4R5ExactSyntheticInputToManualStop|TestAutoAckManualStopCompletesDelayedBackend' -v . )
+          echo SYNTH_R4_R5_IDENTICAL_INPUT_PROTOCOL_PASS
+          echo SYNTH_PHONE_TIMING_IS_MODEL_NOT_REAL_HARDWARE
