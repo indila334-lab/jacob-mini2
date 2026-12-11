@@ -1,0 +1,43 @@
+name: Publish isolated R5 native ARM multi-turn Go, exact R4diag baseline
+on:
+  push:
+    paths:
+      - ".github/workflows/publish-r5-multiturn-arm.yml"
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact green Go ARMv7 fixture run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run=48757150695
+          tested=9a9b48388833e58e5d54d04aaa2face072e3ad08
+          newsha=59e9f83fcc77cafbe08aa34aa2709fe148e24a22812f621f375e668d7f2814dd
+          test "$(gh run view "$run" -R "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)" = success
+          test "$(gh run view "$run" -R "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = "$tested"
+          gh run download "$run" -R "$GITHUB_REPOSITORY" -n jacob-auto-connector-arm-r5-multiturn-isolated -D r4-connector
+          test -s r4-connector/jacob-auto-connector-arm
+          test -s r4-connector/APACHE-2.0-UPSTREAM-LICENSE
+          printf '%s  %s\n' "$newsha" r4-connector/jacob-auto-connector-arm | sha256sum -c -
+          file r4-connector/jacob-auto-connector-arm | grep -q 'ELF 32-bit.*ARM'
+          (cd r4-connector && sha256sum jacob-auto-connector-arm APACHE-2.0-UPSTREAM-LICENSE > SHA256SUMS)
+          echo R5_ARM_GO_EXACT_SHA_VERIFIED
+      - name: Publish new immutable R4diag Go prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=v2-dialogue-connector-r5-multiturn-20261211
+          if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "R5_ARM_RELEASE_ALREADY_EXISTS=$tag"
+            exit 0
+          fi
+          gh release create "$tag" r4-connector/jacob-auto-connector-arm r4-connector/SHA256SUMS r4-connector/APACHE-2.0-UPSTREAM-LICENSE -R "$GITHUB_REPOSITORY" --target 9a9b48388833e58e5d54d04aaa2face072e3ad08 --title "R5: multi-turn native ARM Go, exact proven R4diag audio path" --notes "R5 isolated ARM Go SHA256 59e9f83fcc77cafbe08aa34aa2709fe148e24a22812f621f375e668d7f2814dd built from green CI run 48757150695 (head 9a9b48388833e58e5d54d04aaa2face072e3ad08), exact R4diag physically proven first Go code frozen from e997af9. Accepts explicit 1..16 turns, keeps one XiaoZhi session across turns, same source ACK before ALSA player and hardware drain, no local followup volume gate; no R4 modifications. NO claim that full 30s speech-onset wait or physical R5 3+ replies are complete: those need separate on-device test and server-side onset solution. Never starts automatically." --prerelease
+          echo R5_ARM_RELEASE_PUBLISHED
