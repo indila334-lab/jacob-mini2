@@ -55,6 +55,34 @@ New separate `r4diag/install_go_r4baseline_from_termux.sh`, exact source commit 
 
 Host-only CI [48673227325](https://github.com/indila334-lab/jacob-mini2/actions/runs/48673227325) **SUCCESS, 12/12** tests. **Physical installation not yet rerun**. The previously staged `raw-vs-VQE` follower remains intact; stock Alice is restored. The original overly strict installer should NOT be re-run.
 
+## Physical test after actual Go + phone SHA alignment (2026-12-11 00:00 UTC)
+
+Owner's R4diag Termux `--live` after Go installed (`1cbebd6c...`) and phone remote SHA aligned. **Failure shifted**, proving early release fix works:
+
+```text
+JACOB_DIALOGUE_TURN=1
+JACOB_STREAM_ARMED
+JACOB_STREAM_WAKE
+JACOB_DIALOGUE_HELLO_MS=2475
+JACOB_DIALOGUE_INPUT_END_FALLBACK
+JACOB_DIALOGUE_INPUT_STOP_SENT
+JACOB_DIALOGUE_SOURCE_RELEASE_TRIGGER_INPUT_END
+JACOB_DIALOGUE_SOURCE_RELEASE_BEGIN
+JACOB_STREAM_SAMPLES=160592
+JACOB_DIALOGUE_SOURCE_RELEASE_DURATION_MS=13
+JACOB_DIALOGUE_SOURCE_RELEASE_ACK
+JACOB_AUTO_CONNECTOR_ERROR: failed to get reader: failed to read frame header: EOF
+JACOB_V2_LAUNCHER_EXIT=1
+JACOB_V2_RESTORE=stock_processes_and_config_verified
+JACOB_V2_RESTORE=confirmed
+```
+
+**Facts:** no `stream queue full`, source release/ACK successful, no server `STT` or `tts.start` marker before the WebSocket EOF; the first reply did **not** play; not a second-turn probe failure. The owner's separate read-only SSH inspection found `exit=present`, `restored=present` and running stock processes. R2/R3/R4 protections and stock restoration continue working.
+
+**Interpretation vs unknown:** `INPUT_END_FALLBACK` comes from Go `autoAckSpeechEnd`: after 120×60ms PCM packets, it saw fewer than 6 frames with mean abs amplitude >=450. This is a threshold-derived fact, not proof no audible speech was transmitted; a previous successful first reply also had `INPUT_END_FALLBACK`. Server WebSocket closed without a clean reply; root cause is not yet distinguished between inaudible post-VQE speech, ASR/protocol failure, backend close and network abort. Public upstream XiaoZhi v2.0.4 supports `listen.stop` in manual mode; the separate open xinnan-tech server implementation only starts nonstream ASR on stop if its buffered audio is nonempty, but actual user's cloud provider's server implementation has **not** been established.
+
+**Separate diagnostic candidate only, not physically staged:** `connector/auto-connector.go` adds numeric-only mean/max envelope and frame threshold-bin counters for first input after the bounded stop, plus numeric WebSocket close status and whitelisted unexpected event category without text/audio/payload logging. Go protocol, input time, mute check, early source ACK, ALSA player and raw/VQE followup Rust remain unchanged. `connector/auto-connector_test.go` adds synthetic level-envelope, silence timeout and server EOF after ACK tests. To deploy later requires separate successful ARM CI, pinned release, Go-controller digest update AND matching local Termux phone remote Go SHA update, preserving original phone payload SHA. **The code currently installed on Mini 2 remains the prior safe Go; no new tests or audio on hardware should be run until stage and verifier are synchronized.**
+
 ## Separate work
 
 The *second-turn* wake-free problem remains: physical prior test 936 Audio events, 16 calibration, 920 listening, post-VQE peak 37, threshold 266; no speech-onset. `raw-vs-VQE` source was staged safely but physical trial aborted on the unrelated first-turn queue bug. The separately compiled XiaoZhi-style continuous second-turn prototype passed host 22 + Rust binary 18 tests but is **NOT deployed**. Do not mix these two root causes.
