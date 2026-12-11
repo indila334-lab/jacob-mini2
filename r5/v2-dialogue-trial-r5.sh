@@ -238,7 +238,7 @@ case "$1" in
    guardian_log_target=/dev/null
    say "JACOB_R5_DIAGNOSTIC=unavailable reason=guardian_log_unwritable"
   fi
-  nohup setsid sh "$stage/v2-guardian-signal-r5.sh" watch "$d" "$" "$owner_start" "$guardian_budget" </dev/null >"$guardian_log_target" 2>&1 &
+  nohup setsid sh "$stage/v2-guardian-signal-r5.sh" watch "$d" "$$" "$owner_start" "$guardian_budget" </dev/null >"$guardian_log_target" 2>&1 &
   armed=0
   n=0
   while [ ! -f "$d/guardian-armed" ] && [ "$n" -lt 6 ]; do sleep 1; n=$((n+1)); done
