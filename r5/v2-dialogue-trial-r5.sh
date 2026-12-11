@@ -198,12 +198,25 @@ case "$1" in
   fi
   chmod 600 "$d/client.json" || { rm -f "$d/client.json"; die chmod_failed; }
   private_config || { rm -f "$d/client.json"; die config_permissions; }
-  JACOB_V2_INTERNAL=yes JACOB_R5_TURNS="$turns" nohup setsid sh "$stage/v2-dialogue-trial-r5.sh" detached "$stage" </dev/null >"$d/controller.log" 2>&1 &
+  # Log is OBSERVE only. An unavailable or even directory-typed
+  # controller.log must never veto the actual detached process spawn.
+  if [ ! -L "$d/controller.log" ] && ( : > "$d/controller.log" ) 2>/dev/null; then
+   controller_log_target="$d/controller.log"
+  else
+   controller_log_target=/dev/null
+   say "JACOB_R5_DIAGNOSTIC=unavailable reason=controller_log_unwritable"
+  fi
+  JACOB_V2_INTERNAL=yes JACOB_R5_TURNS="$turns" nohup setsid sh "$stage/v2-dialogue-trial-r5.sh" detached "$stage" </dev/null >"$controller_log_target" 2>&1 &
   n=0
   while [ ! -f "$d/armed" ] && [ ! -f "$d/exit" ] && [ "$n" -lt 10 ]; do sleep 1; n=$((n+1)); done
   if [ ! -f "$d/armed" ]; then
-   cat "$d/controller.log" 2>/dev/null || true
-   die controller_not_armed
+   if [ -f "$d/controller.log" ] && [ -r "$d/controller.log" ]; then
+    cat "$d/controller.log" 2>/dev/null || :
+   fi
+   if [ -f "$d/exit" ]; then
+    die "R5_CONTROLLER_EXITED_BEFORE_ARMED actual=exit_receipt expected=armed"
+   fi
+   die "R5_CONTROLLER_NOT_ARMED actual=missing expected=armed"
   fi
   say JACOB_V2_CONTROLLER=detached
   ;;
