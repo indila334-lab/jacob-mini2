@@ -964,6 +964,9 @@ func TestR4ServerEOFWithoutSTTAfterListenStopFailsClosed(t *testing.T){
    // Model the actual order: our source-release ACK is complete BEFORE
    // remote EOF. Avoid imposing race-dependent test event scheduling.
    select{case <-sourceReleased:case <-c.Done():return errors.New("source not released before remote EOF")}
+   // Test privacy: an unexpected server event can carry arbitrary
+   // payload, but only its safe whitelisted category may reach logs.
+   if e=leonXJSON(c,w,map[string]any{"type":"error","message":"private-fixture-speech"});e!=nil{return e}
    // Abrupt close intentionally reproduces reported EOF, NOT the specific
    // real backend reason. Keep the test local.
    return nil
@@ -994,7 +997,10 @@ func TestR4ServerEOFWithoutSTTAfterListenStopFailsClosed(t *testing.T){
  for _,want:=range []string{
   "INPUT_END_FALLBACK","INPUT_NUMERIC_FRAMES=120",
   "INPUT_NUMERIC_MEAN=0","INPUT_STOP_SENT","SOURCE_RELEASE_ACK",
-  "BACKEND_CLOSED_BEFORE_STT_CLOSE_CODE="}{
+  "BACKEND_CLOSED_BEFORE_STT_CLOSE_CODE=","BACKEND_UNEXPECTED_EVENT_KIND=error"}{
   if !strings.Contains(logs,want){t.Fatalf("missing %s from %s",want,logs)}
+ }
+ if strings.Contains(logs,"private-fixture-speech"){
+  t.Fatal("untrusted backend message leaked into diagnostic log")
  }
 }
