@@ -20,10 +20,10 @@ class R5Stage(unittest.TestCase):
    ("newgo","8e0cd2527d0f9235b3fcc92f13132c9f4a957434f86f959e0fbb50ee73400716"),
   ]: self.assertIn(key+"="+sha,s)
  def test_source_pins_exact_references(self):
-  self.assertIn("controllerblob=c28c89bfce40eba74d32d3ac672869aa1346882d",s)
-  self.assertIn("guardianblob=845cc20f89f994b5ed42af686bb8e8bea1297fbc",s)
-  self.assertIn("c2594cf1b8527e0f3187575a16a269b214e93956/r5/v2-dialogue-trial-r5.sh",s)
-  self.assertIn("1c09b5e29c4c3bad67d94eafda59b37fd5c68b21/r5/v2-guardian-signal-r5.sh",s)
+  self.assertIn("controllerblob=5295a48ef6fd55948bc7d0f7f680783aeb5a1abb",s)
+  self.assertIn("guardianblob=f9f6afad15568df5f95238d6f00bfc816274a8c9",s)
+  self.assertIn("bb5c2820db8fc3053e170e247408f48ccf65cb90/r5/v2-dialogue-trial-r5.sh",s)
+  self.assertIn("a64026471e46f84ad928fc99118e4ee7612b9448/r5/v2-guardian-signal-r5.sh",s)
  def test_immutable_authorized_go_artifact_parts_verified_before_ssh(self):
   self.assertIn("8cc27466a09324403c79e4316777e2ad09097e71/r5/binaries/20261211-ready/go.gz.part$part",s)
   self.assertIn('for ((i=0;i<17;i++))',s)
