@@ -70,7 +70,11 @@ func (s *deviceSource) abort(){
         _ = s.wait()
     }
 }
-func deviceSourceStart(ctx context.Context,path string,followup bool,turn int,binDir string)(*deviceSource,error){
+// Keep baseline R4 unit-test contract without touching any R4 source.
+func deviceSourceStart(ctx context.Context,path string,followup bool)(*deviceSource,error){
+    return deviceSourceStartR5(ctx,path,followup,0,"")
+}
+func deviceSourceStartR5(ctx context.Context,path string,followup bool,turn int,binDir string)(*deviceSource,error){
     pcmR,pcmW,e:=os.Pipe();if e!=nil{return nil,e}
     stopR,stopW,e:=os.Pipe();if e!=nil{pcmR.Close();pcmW.Close();return nil,e}
     receiptR,receiptW,e:=os.Pipe();if e!=nil{pcmR.Close();pcmW.Close();stopR.Close();stopW.Close();return nil,e}
@@ -195,7 +199,7 @@ func runDeviceDialogueR5()error{
         fmt.Fprintf(os.Stderr,"JACOB_DIALOGUE_TURN=%d\n",i+1)
         sourcePath:=first
         if i!=0{sourcePath=followup}
-        source,e:=deviceSourceStart(ctx,sourcePath,i!=0,i+1,dir)
+        source,e:=deviceSourceStartR5(ctx,sourcePath,i!=0,i+1,dir)
         if e!=nil{return e}
         var player *devicePlayer
         // Every turn must clean up its own owned children even if cloud fails.
