@@ -82,8 +82,8 @@ func run(ctx context.Context,open Opener,maxTurns int,firstWait,idleWait time.Du
     return completed,fmt.Errorf("R5_CAPTURE_OPEN turn=%d: %w",turn+1,e)
   }
   if cap==nil{stopWait();return completed,errors.New("R5_HARD_CAPTURE_NIL")}
-  complete,idle,e:=func()(bool,bool,error){
-   defer cap.Close()
+  complete,idle,e:=func()(done bool,idle bool,turnErr error){
+   defer func(){turnErr=errors.Join(turnErr,cap.Close())}()
    started,waitErr:=cap.AwaitOnset(waitCtx)
    waitExceeded:=waitCtx.Err()==context.DeadlineExceeded
    stopWait()
