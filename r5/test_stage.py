@@ -17,13 +17,20 @@ class R5Stage(unittest.TestCase):
    ("first","b66d670740ef6d252c870902b599babab2630058b1365b80385b6c223fb9b57c"),
    ("follow","76244322abcada4d078c9afbad1f0cf154607c84f4fefb23c133c86fd322a7d6"),
    ("oldgo","87ffd8d880b4c13b3b298ad4d518a362fc42b42def7ebe6ec5b858f82cae5c5a"),
-   ("newgo","59e9f83fcc77cafbe08aa34aa2709fe148e24a22812f621f375e668d7f2814dd"),
+   ("newgo","8e0cd2527d0f9235b3fcc92f13132c9f4a957434f86f959e0fbb50ee73400716"),
   ]: self.assertIn(key+"="+sha,s)
  def test_source_pins_exact_references(self):
-  self.assertIn("controllerblob=977116e92734fbefc01c5ee5d741a51ba0ff5823",s)
+  self.assertIn("controllerblob=c28c89bfce40eba74d32d3ac672869aa1346882d",s)
   self.assertIn("guardianblob=845cc20f89f994b5ed42af686bb8e8bea1297fbc",s)
-  self.assertIn("09d28242cffd006f961b3ebb40cd85c17851a151/r5/v2-dialogue-trial-r5.sh",s)
+  self.assertIn("c2594cf1b8527e0f3187575a16a269b214e93956/r5/v2-dialogue-trial-r5.sh",s)
   self.assertIn("1c09b5e29c4c3bad67d94eafda59b37fd5c68b21/r5/v2-guardian-signal-r5.sh",s)
+ def test_immutable_authorized_go_artifact_parts_verified_before_ssh(self):
+  self.assertIn("8cc27466a09324403c79e4316777e2ad09097e71/r5/binaries/20261211-ready/go.gz.part$part",s)
+  self.assertIn('for ((i=0;i<17;i++))',s)
+  self.assertIn('compressedsha=0f21d5295ae1f488f1acab8818959bf774bcb2cded7597401de00a7b2e9de388',s)
+  self.assertIn('gzip -dc "$work/go.gz" > "$work/go"',s)
+  self.assertIn('R5_STAGE_PUBLIC_BINARY_PARTS_SHA_VERIFIED=yes',s)
+  self.assertNotIn('releases/download/v2-dialogue-connector-r5-multiturn-20261211',s)
  def test_copy_from_r4_only_never_replace_it(self):
   self.assertIn('src="$d/v2-binaries-r4diag"',s)
   self.assertIn('cp -p "$src/$f" "$target/$f"',s)
