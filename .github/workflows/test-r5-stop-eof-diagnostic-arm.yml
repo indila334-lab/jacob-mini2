@@ -1,0 +1,53 @@
+name: R5 stop-to-STT-or-EOF diagnostics, isolated ARM build (no device)
+on:
+  push:
+    paths:
+      - "r5/stop-eof-probe/**"
+      - ".github/workflows/test-r5-stop-eof-diagnostic-arm.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolated-observe-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - name: Materialize isolated R5 with ONLY numeric event stamps
+        run: |
+          set -euo pipefail
+          upstream=c6abbdff4c680ba63192d15edd2d3f44bb50b0db
+          git init -q "$RUNNER_TEMP/quasar"
+          git -C "$RUNNER_TEMP/quasar" fetch --depth 1 https://github.com/skrashevich/quasar-bridge.git "$upstream"
+          git -C "$RUNNER_TEMP/quasar" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/quasar" rev-parse HEAD)" = "$upstream"
+          python3 connector/overlay/apply_overlay.py "$RUNNER_TEMP/quasar"
+          python3 connector/overlay/build_audio_connector.py "$RUNNER_TEMP/quasar" "$RUNNER_TEMP/adapter"
+          python3 r5/stop-eof-probe/prepare.py "$GITHUB_WORKSPACE" "$RUNNER_TEMP/adapter"
+          test "$(git hash-object r5/auto-connector-r4diag.go)" = 825ad137e1c15ca51f0cdfd2d52716ed566fee87
+          test "$(git hash-object connector/device-dialogue.go)" = 1cac5541ce62a7b6af7ca432a0d19d492ebdb652
+          test "$(git hash-object r5/device-dialogue-r5.go)" = d47d2eb055a0972503d23c1a3e1c1b17e8507c05
+          test "$(git hash-object r5/ready-sideband.go)" = abc449a42c5ba3017f13d5e705f3fdd84cbc27d0
+          cd "$RUNNER_TEMP/adapter"
+          go mod tidy
+          go test -count=1 -run 'TestAutoAckFirstSourceReleasedOnManualStopBeforeBackendTTS|TestR4ServerEOFWithoutSTTAfterListenStopFailsClosed|TestAutoAckManualStopCompletesDelayedBackend|TestAutoDialogueGracefulGoodbye' -v .
+          go test -count=1 ./...
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/jacob-auto-connector-arm-r5-stopeof-observe" .
+          file "$RUNNER_TEMP/jacob-auto-connector-arm-r5-stopeof-observe"
+          sha256sum "$RUNNER_TEMP/jacob-auto-connector-arm-r5-stopeof-observe"
+          echo R5_STOP_EOF_DIAG_GO_TEST_AND_ARM_BUILD_PASS
+          echo R5_STOCK_R4_R5_BASELINE_UNCHANGED=yes
+          echo R5_PHYSICAL_VOICE_RUN=no
+          mkdir -p "$GITHUB_WORKSPACE/diagnostic-output"
+          cp "$RUNNER_TEMP/jacob-auto-connector-arm-r5-stopeof-observe" "$GITHUB_WORKSPACE/diagnostic-output/"
+          cp "$RUNNER_TEMP/quasar/LICENSE" "$GITHUB_WORKSPACE/diagnostic-output/APACHE-2.0-UPSTREAM-LICENSE"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: r5-stop-eof-observe-armv7-not-installed
+          path: diagnostic-output/
+          if-no-files-found: error
+          retention-days: 7
