@@ -1,0 +1,43 @@
+name: Publish isolated R5 ARM with readiness sideband independent of logs
+on:
+  push:
+    paths:
+      - ".github/workflows/publish-r5-sideband-arm.yml"
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact green Go ARMv7 fixture run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run=48764048941
+          tested=5aa4e302c021581c1a0756d60de6d408015c3252
+          newsha=8e0cd2527d0f9235b3fcc92f13132c9f4a957434f86f959e0fbb50ee73400716
+          test "$(gh run view "$run" -R "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)" = success
+          test "$(gh run view "$run" -R "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = "$tested"
+          gh run download "$run" -R "$GITHUB_REPOSITORY" -n jacob-auto-connector-arm-r5-multiturn-isolated -D r4-connector
+          test -s r4-connector/jacob-auto-connector-arm
+          test -s r4-connector/APACHE-2.0-UPSTREAM-LICENSE
+          printf '%s  %s\n' "$newsha" r4-connector/jacob-auto-connector-arm | sha256sum -c -
+          file r4-connector/jacob-auto-connector-arm | grep -q 'ELF 32-bit.*ARM'
+          (cd r4-connector && sha256sum jacob-auto-connector-arm APACHE-2.0-UPSTREAM-LICENSE > SHA256SUMS)
+          echo R5_ARM_GO_EXACT_SHA_VERIFIED
+      - name: Publish new immutable R5 ready-signals prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=v2-dialogue-connector-r5-readysignals-20261211
+          if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "R5_ARM_RELEASE_ALREADY_EXISTS=$tag"
+            exit 0
+          fi
+          gh release create "$tag" r4-connector/jacob-auto-connector-arm r4-connector/SHA256SUMS r4-connector/APACHE-2.0-UPSTREAM-LICENSE -R "$GITHUB_REPOSITORY" --target 5aa4e302c021581c1a0756d60de6d408015c3252 --title "R5: 1..16 turn ARM Go with independent Rust readiness markers" --notes "R5 isolated ARM Go SHA256 8e0cd2527d0f9235b3fcc92f13132c9f4a957434f86f959e0fbb50ee73400716 built from green CI run 48757150695 (head 5aa4e302c021581c1a0756d60de6d408015c3252), exact R4diag physically proven first Go code frozen from e997af9. Accepts explicit 1..16 turns, keeps one XiaoZhi session, exact Rust capture readiness via atomic ready-turn-N files independent of controller.log, same source ACK before ALSA player and hardware drain, no local followup volume gate; no R4 modifications. NO claim that full 30s speech-onset wait or physical R5 3+ replies are complete: those need separate on-device test and server-side onset solution. Never starts automatically." --prerelease
+          echo R5_ARM_RELEASE_PUBLISHED
