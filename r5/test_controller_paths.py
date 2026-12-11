@@ -23,7 +23,7 @@ class R5Isolation(unittest.TestCase):
   self.assertIn('sh "$stage/v2-dialogue-trial-r5.sh" detached',s)
   self.assertIn('d="$stage/v2-dialogue-trial-r5"',s)
   self.assertIn('v2-guardian-signal-r5.sh',s)
-  self.assertIn('watch "$d" "$" "$owner_start" "$guardian_budget"',s)
+  self.assertIn('watch "$d" "$$" "$owner_start" "$guardian_budget"',s)
   self.assertNotIn('watch "$d" "$" "$owner_start"',s)
   self.assertNotIn('sh "$stage/v2-dialogue-trial-r4diag.sh" detached',s)
   self.assertNotIn('sh "$stage/v2-dialogue-trial-r4.sh" detached',s)
