@@ -14,8 +14,8 @@ follow=76244322abcada4d078c9afbad1f0cf154607c84f4fefb23c133c86fd322a7d6
 oldgo=87ffd8d880b4c13b3b298ad4d518a362fc42b42def7ebe6ec5b858f82cae5c5a
 newgo=8e0cd2527d0f9235b3fcc92f13132c9f4a957434f86f959e0fbb50ee73400716
 compressedsha=0f21d5295ae1f488f1acab8818959bf774bcb2cded7597401de00a7b2e9de388
-controllerblob=c28c89bfce40eba74d32d3ac672869aa1346882d
-guardianblob=845cc20f89f994b5ed42af686bb8e8bea1297fbc
+controllerblob=5295a48ef6fd55948bc7d0f7f680783aeb5a1abb
+guardianblob=f9f6afad15568df5f95238d6f00bfc816274a8c9
 r5tmp="$stage/.r5-stage-once-20261211"
 remote(){
  ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=8 \
@@ -41,10 +41,10 @@ gzip -dc "$work/go.gz" > "$work/go" || fail public_arm_gzip_decode_failed
 [ "$(sha256sum "$work/go" | cut -d ' ' -f 1)" = "$newgo" ] || fail public_arm_elf_sha_mismatch
 echo R5_STAGE_PUBLIC_BINARY_PARTS_SHA_VERIFIED=yes
 curl -fLsS --retry 2 --max-time 40 \
- "https://raw.githubusercontent.com/indila334-lab/jacob-mini2/c2594cf1b8527e0f3187575a16a269b214e93956/r5/v2-dialogue-trial-r5.sh" \
+ "https://raw.githubusercontent.com/indila334-lab/jacob-mini2/bb5c2820db8fc3053e170e247408f48ccf65cb90/r5/v2-dialogue-trial-r5.sh" \
  -o "$work/controller" || fail controller_download
 curl -fLsS --retry 2 --max-time 40 \
- "https://raw.githubusercontent.com/indila334-lab/jacob-mini2/1c09b5e29c4c3bad67d94eafda59b37fd5c68b21/r5/v2-guardian-signal-r5.sh" \
+ "https://raw.githubusercontent.com/indila334-lab/jacob-mini2/a64026471e46f84ad928fc99118e4ee7612b9448/r5/v2-guardian-signal-r5.sh" \
  -o "$work/guardian" || fail guardian_download
 [ "$(git hash-object "$work/controller")" = "$controllerblob" ] || fail controller_source_mismatch
 [ "$(git hash-object "$work/guardian")" = "$guardianblob" ] || fail guardian_source_mismatch
