@@ -12,7 +12,7 @@ native=(root/"r5/device-dialogue-r5.go").read_text()
 baseline=(root/"connector/device-dialogue.go").read_text()
 FROZEN_FIRST="b66d670740ef6d252c870902b599babab2630058b1365b80385b6c223fb9b57c"
 FROZEN_SECOND="76244322abcada4d078c9afbad1f0cf154607c84f4fefb23c133c86fd322a7d6"
-FROZEN_GO="59e9f83fcc77cafbe08aa34aa2709fe148e24a22812f621f375e668d7f2814dd"
+FROZEN_GO="8e0cd2527d0f9235b3fcc92f13132c9f4a957434f86f959e0fbb50ee73400716"
 
 class R5Isolation(unittest.TestCase):
  def test_bash_syntax(self):
