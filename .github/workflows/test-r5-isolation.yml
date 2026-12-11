@@ -1,0 +1,24 @@
+name: R5 controller/guardian namespace audit before any device staging
+on:
+  push:
+    paths:
+      - "r5/v2-dialogue-trial-r5.sh"
+      - "r5/v2-guardian-signal-r5.sh"
+      - "r5/device-dialogue-r5.go"
+      - "r5/test_controller_paths.py"
+      - ".github/workflows/test-r5-isolation.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  no-device:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate R5 only paths, baseline pinned hashes, 3/16 turn budgets
+        run: |
+          set -euo pipefail
+          python3 -m unittest r5/test_controller_paths.py -v
+          echo R5_CONTROLLER_AND_GUARDIAN_ISOLATION_HOST_PASS
+          echo R5_NO_DEVICE_MODIFICATIONS=yes
