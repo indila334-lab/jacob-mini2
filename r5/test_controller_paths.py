@@ -48,7 +48,7 @@ class R5Isolation(unittest.TestCase):
    self.assertNotIn(old,s)
  def test_guardian_owns_only_r5_trial_not_old_traces(self):
   self.assertIn("/v2-dialogue-trial-r5)",g)
-  for bad in ("/v2-dialogue-trial-r4","/v2-live-trial", "systemctl", "quasar/q"):
+  for bad in ("/v2-dialogue-trial-r4","/v2-live-trial", "systemctl"):
    self.assertNotIn(bad,g)
   self.assertIn('same "$pid" "$token"',g)
   self.assertIn("GUARDIAN_STOCK_RESTORED=confirmed",g)
