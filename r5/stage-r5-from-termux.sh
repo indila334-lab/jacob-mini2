@@ -13,7 +13,7 @@ first=b66d670740ef6d252c870902b599babab2630058b1365b80385b6c223fb9b57c
 follow=76244322abcada4d078c9afbad1f0cf154607c84f4fefb23c133c86fd322a7d6
 oldgo=87ffd8d880b4c13b3b298ad4d518a362fc42b42def7ebe6ec5b858f82cae5c5a
 newgo=59e9f83fcc77cafbe08aa34aa2709fe148e24a22812f621f375e668d7f2814dd
-controllerblob=70dfa7709c610f80692428d94468fc59d64ef2e6
+controllerblob=977116e92734fbefc01c5ee5d741a51ba0ff5823
 guardianblob=845cc20f89f994b5ed42af686bb8e8bea1297fbc
 r5tmp="$stage/.r5-stage-once-20261211"
 remote(){
@@ -27,7 +27,7 @@ curl -fLsS --retry 2 --max-time 60 \
  -o "$work/go" || fail Go_release_download
 [ "$(sha256sum "$work/go" | cut -d ' ' -f 1)" = "$newgo" ] || fail Go_release_sha_mismatch
 curl -fLsS --retry 2 --max-time 40 \
- "https://raw.githubusercontent.com/indila334-lab/jacob-mini2/f3ad73e101fdc3872325c16140c763c80792e05f/r5/v2-dialogue-trial-r5.sh" \
+ "https://raw.githubusercontent.com/indila334-lab/jacob-mini2/09d28242cffd006f961b3ebb40cd85c17851a151/r5/v2-dialogue-trial-r5.sh" \
  -o "$work/controller" || fail controller_download
 curl -fLsS --retry 2 --max-time 40 \
  "https://raw.githubusercontent.com/indila334-lab/jacob-mini2/1c09b5e29c4c3bad67d94eafda59b37fd5c68b21/r5/v2-guardian-signal-r5.sh" \
