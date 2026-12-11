@@ -1034,9 +1034,9 @@ func TestR4TransportDiagnosticEventCategoriesRedactUntrustedText(t *testing.T){
   t.Fatal("EOF must be an error category",got)
  }
  for _,raw:=range []string{
-  `{"type":"stt","text":"private-name"}`",
-  `{"type":"tts","state":"start","text":"private-name"}`",
-  `{"type":"unexpected","text":"private-name"}`",
+  `{"type":"stt","text":"private-name"}`,
+  `{"type":"tts","state":"start","text":"private-name"}`,
+  `{"type":"unexpected","text":"private-name"}`,
  }{
   got:=autoDiagnosticEventKind(websocket.MessageText,[]byte(raw),nil)
   if strings.Contains(got,"private")||strings.Contains(got,"name"){
