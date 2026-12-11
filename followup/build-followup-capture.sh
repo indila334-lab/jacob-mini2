@@ -35,6 +35,16 @@ if [[ "${JACOB_R4_CHANNEL_LEVEL_DIAG:-0}" == "1" ]]; then
     "$tmp/source/satellite/crates/pulsar-audio/src/frontend.rs" \
     "$tmp/source/satellite/crates/pulsar-audio/src/bin/jacob_followup_capture.rs"
 fi
+# Opt-in R4diag: exactly one audio-routing change after existing pinned
+# numeric six-lane overlay. No Go, first capture, VQE or hardware changes.
+if [[ "${JACOB_R4_REMOVE_FOLLOWUP_VOLUME_GATE:-0}" == "1" ]]; then
+  [[ "${JACOB_R4_RAW_LEVEL_DIAG:-0}" == "1" && "${JACOB_R4_CHANNEL_LEVEL_DIAG:-0}" == "1" ]] || {
+    echo "second-turn no-gate requires pinned raw+six-lane diagnostic" >&2; exit 2;
+  }
+  [[ "${JACOB_XIAOZHI_WINDOW_STUDY:-0}" != "1" ]] || { echo "no-gate incompatible with separate offline study" >&2; exit 2; }
+  python3 "$here/no_gate_after_ready_overlay.py" \
+    "$tmp/source/satellite/crates/pulsar-audio/src/bin/jacob_followup_capture.rs"
+fi
 cd "$tmp/source/satellite"
 rustc --version
 cargo --version
@@ -91,6 +101,10 @@ fi
 if [[ "${JACOB_XIAOZHI_WINDOW_STUDY:-0}" == "1" ]]; then
  cp "$here/xiaozhi_window_overlay.py" "$here/xiaozhi_window_offline.rs" "$out/"
  cp "$tmp/source/satellite/crates/pulsar-audio/src/bin/jacob_followup_capture.rs" "$out/jacob_followup_capture_window_materialized.rs"
+fi
+if [[ "${JACOB_R4_REMOVE_FOLLOWUP_VOLUME_GATE:-0}" == "1" ]]; then
+ cp "$here/no_gate_after_ready_overlay.py" "$out/"
+ cp "$tmp/source/satellite/crates/pulsar-audio/src/bin/jacob_followup_capture.rs" "$out/jacob_followup_capture_nogate_materialized.rs"
 fi
 cp "$tmp/source/LICENSE" "$out/LICENSE"
 tar -C "$tmp/source" --exclude=target -czf "$out/corresponding-source.tar.gz" LICENSE satellite
