@@ -231,7 +231,14 @@ case "$1" in
   # Dedicated watcher sees the real detached V2 controller PID/start ticks.
   # Signal-only mode: this is NOT YET autonomous stock recovery.
   owner_start=$(identity "$$") || die guard_controller_identity
-  nohup setsid sh "$stage/v2-guardian-signal-r5.sh" watch "$d" "$$" "$owner_start" "$guardian_budget" </dev/null >"$d/guardian.log" 2>&1 &
+  # Guardian startup is operational; guardian.log is advisory, never a gate.
+  if [ ! -L "$d/guardian.log" ] && ( : > "$d/guardian.log" ) 2>/dev/null; then
+   guardian_log_target="$d/guardian.log"
+  else
+   guardian_log_target=/dev/null
+   say "JACOB_R5_DIAGNOSTIC=unavailable reason=guardian_log_unwritable"
+  fi
+  nohup setsid sh "$stage/v2-guardian-signal-r5.sh" watch "$d" "$" "$owner_start" "$guardian_budget" </dev/null >"$guardian_log_target" 2>&1 &
   armed=0
   n=0
   while [ ! -f "$d/guardian-armed" ] && [ "$n" -lt 6 ]; do sleep 1; n=$((n+1)); done
