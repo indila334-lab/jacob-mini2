@@ -37,6 +37,11 @@ class R5PhysicalPromptObservation(unittest.TestCase):
  def test_finish_is_not_mistaken_for_microphone_ready(self):
   (self.trial/"exit").write_text("1")
   self.assertEqual(check(self.trial,3)[:2],(0,"ENDED"))
+ def test_stale_ready_marker_after_exit_is_not_a_new_invitation(self):
+  # Old READY sideband files survive for audit; a finished session cannot listen.
+  (self.trial/"ready-turn-2").write_text("ready\n")
+  (self.trial/"exit").write_text("0\n")
+  self.assertEqual(check(self.trial,2)[:2],(0,"ENDED"))
  def test_missing_log_and_missing_marker_are_only_waiting(self):
   self.assertEqual(check(self.trial,1)[:2],(0,"WAITING"))
  def test_never_accepts_fake_turn(self):
