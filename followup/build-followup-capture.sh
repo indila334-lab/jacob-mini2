@@ -26,6 +26,15 @@ if [[ "${JACOB_R4_RAW_LEVEL_DIAG:-0}" == "1" ]]; then
     "$tmp/source/satellite/crates/pulsar-audio/src/frontend.rs" \
     "$tmp/source/satellite/crates/pulsar-audio/src/bin/jacob_followup_capture.rs"
 fi
+# Adds only six per-lane ALSA numeric counters to the already pinned raw-vs-VQE
+# diagnostic. The legacy binary, default build and prior rawdiag build are unchanged.
+if [[ "${JACOB_R4_CHANNEL_LEVEL_DIAG:-0}" == "1" ]]; then
+  [[ "${JACOB_R4_RAW_LEVEL_DIAG:-0}" == "1" ]] || { echo "channel diagnostic requires original raw levels"; exit 2; }
+  [[ "${JACOB_XIAOZHI_WINDOW_STUDY:-0}" != "1" ]] || { echo "continuous-window overlay incompatible"; exit 2; }
+  python3 "$here/channel_diag_overlay.py" \
+    "$tmp/source/satellite/crates/pulsar-audio/src/frontend.rs" \
+    "$tmp/source/satellite/crates/pulsar-audio/src/bin/jacob_followup_capture.rs"
+fi
 cd "$tmp/source/satellite"
 rustc --version
 cargo --version
@@ -74,6 +83,11 @@ print("JACOB_PULSAR_ARMHF_ABI_OK",max(v))
 PY
 # Preserve corresponding sources, original license, extraction manifest and actual build recipe.
 cp "$here/materialize-source.sh" "$here/UPSTREAM_BLOBS.txt" "$here/build-followup-capture.sh" "$here/jacob_followup_capture.rs" "$here/followup_gate.rs" "$out/"
+if [[ "${JACOB_R4_CHANNEL_LEVEL_DIAG:-0}" == "1" ]]; then
+ cp "$here/rawdiag_overlay.py" "$here/channel_diag_overlay.py" "$out/"
+ cp "$tmp/source/satellite/crates/pulsar-audio/src/bin/jacob_followup_capture.rs" "$out/jacob_followup_capture_alsalevel_materialized.rs"
+ cp "$tmp/source/satellite/crates/pulsar-audio/src/frontend.rs" "$out/frontend_alsalevel_materialized.rs"
+fi
 if [[ "${JACOB_XIAOZHI_WINDOW_STUDY:-0}" == "1" ]]; then
  cp "$here/xiaozhi_window_overlay.py" "$here/xiaozhi_window_offline.rs" "$out/"
  cp "$tmp/source/satellite/crates/pulsar-audio/src/bin/jacob_followup_capture.rs" "$out/jacob_followup_capture_window_materialized.rs"
