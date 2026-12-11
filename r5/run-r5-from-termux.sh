@@ -61,21 +61,22 @@ PY
 remote "JACOB_R5_TURNS=3 JACOB_R5_OPTIN=yes_r5_multiturn sh '$stage/v2-dialogue-trial-r5.sh' launch '$stage'" < "$tmp/client.json" || fail R5_owner_launch_failed
 rm -f "$tmp/client.json"
 trial="$stage/v2-dialogue-trial-r5"
-# Await an event emitted AFTER the indicated numbered turn, not the
-# previous turn's readiness marker. Do NOT prompt while ALSA is not ready.
+# The prompt is driven by independent atomic files emitted from actual Rust
+# readiness events by R5 Go, NOT by parsing controller.log.  Missing log or a
+# failed text parser must never stop the hardware conversation.
 readiness(){
- local turn="$1" marker="$2" seconds="$3" n state
+ local turn="$1" seconds="$2" n state
  for ((n=0;n<seconds;n++));do
-  state=$(remote "sh -s -- '$trial' '$turn' '$marker'" <<'REMOTE_READY'
+  state=$(remote "sh -s -- '$trial' '$turn'" <<'REMOTE_READY'
 set -eu
-d=$1; turn=$2; mark=$3
-[ -f "$d/controller.log" ] || { echo WAITING;exit 0; }
-if awk -v t="$turn" -v m="$mark" '
- $0=="JACOB_DIALOGUE_TURN="t { armed=1;next }
- armed && $0==m {found=1;exit}
- END {exit !found}' "$d/controller.log";then echo READY
-elif [ -f "$d/exit" ];then echo ENDED
-else echo WAITING
+d=$1; turn=$2
+case "$turn" in 1|2|3) ;; *) exit 2 ;; esac
+if [ -f "$d/ready-turn-$turn" ] && [ ! -L "$d/ready-turn-$turn" ];then
+ echo READY
+elif [ -f "$d/exit" ];then
+ echo ENDED
+else
+ echo WAITING
 fi
 REMOTE_READY
 ) || { echo R5_READINESS_SSH_ERROR;return 1; }
@@ -84,17 +85,17 @@ REMOTE_READY
  return 1
 }
 echo R5_WAITING_FOR_FIRST_MIC
-if readiness 1 JACOB_STREAM_ARMED 60;then
+if readiness 1 60;then
  echo 'ГОВОРИ: Алиса, расскажи, почему снег белый.'
 else
  echo R5_FIRST_MIC_NOT_READY;fail R5_first_capture_not_ready
 fi
-if readiness 2 JACOB_FOLLOWUP_LISTENING_READY 125;then
+if readiness 2 125;then
  echo 'ВТОРОЙ ВОПРОС БЕЗ «АЛИСА»: А почему иногда бывает розовый снег?'
 else
  echo R5_SECOND_MIC_NOT_READY;fail R5_second_capture_not_ready
 fi
-if readiness 3 JACOB_FOLLOWUP_LISTENING_READY 125;then
+if readiness 3 125;then
  echo 'ТРЕТИЙ ВОПРОС БЕЗ «АЛИСА»: А где такой снег чаще всего встречается?'
 else
  echo R5_THIRD_MIC_NOT_READY;fail R5_third_capture_not_ready
