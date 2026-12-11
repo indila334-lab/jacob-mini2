@@ -71,10 +71,12 @@ readiness(){
 set -eu
 d=$1; turn=$2
 case "$turn" in 1|2|3) ;; *) exit 2 ;; esac
-if [ -f "$d/ready-turn-$turn" ] && [ ! -L "$d/ready-turn-$turn" ];then
- echo READY
-elif [ -f "$d/exit" ];then
+# A READY file is a historical event; an ended session cannot listen.
+# Check the authoritative completion receipt first to avoid a stale prompt.
+if [ -f "$d/exit" ];then
  echo ENDED
+elif [ -f "$d/ready-turn-$turn" ] && [ ! -L "$d/ready-turn-$turn" ];then
+ echo READY
 else
  echo WAITING
 fi
