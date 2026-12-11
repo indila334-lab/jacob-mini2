@@ -12,8 +12,9 @@ stage=$(cat "$HOME/.jacob-frontend-stage" 2>/dev/null || true)
 first=b66d670740ef6d252c870902b599babab2630058b1365b80385b6c223fb9b57c
 follow=76244322abcada4d078c9afbad1f0cf154607c84f4fefb23c133c86fd322a7d6
 oldgo=87ffd8d880b4c13b3b298ad4d518a362fc42b42def7ebe6ec5b858f82cae5c5a
-newgo=59e9f83fcc77cafbe08aa34aa2709fe148e24a22812f621f375e668d7f2814dd
-controllerblob=977116e92734fbefc01c5ee5d741a51ba0ff5823
+newgo=8e0cd2527d0f9235b3fcc92f13132c9f4a957434f86f959e0fbb50ee73400716
+compressedsha=0f21d5295ae1f488f1acab8818959bf774bcb2cded7597401de00a7b2e9de388
+controllerblob=c28c89bfce40eba74d32d3ac672869aa1346882d
 guardianblob=845cc20f89f994b5ed42af686bb8e8bea1297fbc
 r5tmp="$stage/.r5-stage-once-20261211"
 remote(){
@@ -22,12 +23,25 @@ remote(){
 }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-curl -fLsS --retry 2 --max-time 60 \
- "https://github.com/indila334-lab/jacob-mini2/releases/download/v2-dialogue-connector-r5-multiturn-20261211/jacob-auto-connector-arm" \
- -o "$work/go" || fail Go_release_download
-[ "$(sha256sum "$work/go" | cut -d ' ' -f 1)" = "$newgo" ] || fail Go_release_sha_mismatch
+# GitHub Actions returned REAL HTTP 403 while publishing a Release.
+# The same CI-green ARM ELF is available as 17 public, immutable Git blobs.
+# Concatenate verified gzip bytes and verify BOTH compressed and ELF SHA.
+command -v gzip >/dev/null || fail local_gzip_missing
+: > "$work/go.gz"
+for ((i=0;i<17;i++)); do
+ part=$(printf '%03d' "$i")
+ curl -fLsS --retry 2 --max-time 50 \
+  "https://raw.githubusercontent.com/indila334-lab/jacob-mini2/8cc27466a09324403c79e4316777e2ad09097e71/r5/binaries/20261211-ready/go.gz.part$part" \
+  -o "$work/part-$part" || fail "public_arm_part_download_failed_$part"
+ [ -s "$work/part-$part" ] || fail "public_arm_part_empty_$part"
+ cat "$work/part-$part" >> "$work/go.gz" || fail "public_arm_part_concat_failed_$part"
+done
+[ "$(sha256sum "$work/go.gz" | cut -d ' ' -f 1)" = "$compressedsha" ] || fail public_arm_gzip_sha_mismatch
+gzip -dc "$work/go.gz" > "$work/go" || fail public_arm_gzip_decode_failed
+[ "$(sha256sum "$work/go" | cut -d ' ' -f 1)" = "$newgo" ] || fail public_arm_elf_sha_mismatch
+echo R5_STAGE_PUBLIC_BINARY_PARTS_SHA_VERIFIED=yes
 curl -fLsS --retry 2 --max-time 40 \
- "https://raw.githubusercontent.com/indila334-lab/jacob-mini2/09d28242cffd006f961b3ebb40cd85c17851a151/r5/v2-dialogue-trial-r5.sh" \
+ "https://raw.githubusercontent.com/indila334-lab/jacob-mini2/c2594cf1b8527e0f3187575a16a269b214e93956/r5/v2-dialogue-trial-r5.sh" \
  -o "$work/controller" || fail controller_download
 curl -fLsS --retry 2 --max-time 40 \
  "https://raw.githubusercontent.com/indila334-lab/jacob-mini2/1c09b5e29c4c3bad67d94eafda59b37fd5c68b21/r5/v2-guardian-signal-r5.sh" \
