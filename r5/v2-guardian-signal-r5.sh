@@ -26,7 +26,7 @@ stock_config() {
 }
 request() {
   if mkdir "$d/guardian-request-lock" 2>/dev/null; then
-    printf 'RECOVERY_REQUESTED=%s cleanup=%s\n' "$reason" "$cleanup" > "$d/guardian-request-lock/reason"
+    printf 'RECOVERY_REQUESTED=%s cleanup=%s\n' "$reason" "$cleanup" > "$d/guardian-request-lock/reason" || :
   fi
 }
 stop_owned_launcher() {
@@ -83,35 +83,42 @@ case "${1:-}" in
     else cleanup=owned_launcher_stop_failed; fi
   fi
   if stock_up; then
-    printf 'NO_RESTORE_REQUIRED reason=%s cleanup=%s\n' "$reason" "$cleanup" > "$d/guardian-result"
+    printf 'NO_RESTORE_REQUIRED reason=%s cleanup=%s\n' "$reason" "$cleanup" > "$d/guardian-result" || :
     exit 0
   fi
   # If controller is still alive at deadline, it owns restoration. Do not race.
   if [ "$reason" != CONTROLLER_LOST ]; then
     request
-    printf 'RECOVERY_DEFERRED_TO_LIVE_CONTROLLER reason=%s\n' "$reason" > "$d/guardian-result"
+    printf 'RECOVERY_DEFERRED_TO_LIVE_CONTROLLER reason=%s\n' "$reason" > "$d/guardian-result" || :
     exit 0
   fi
   if [ "$cleanup" = owned_launcher_stop_failed ]; then
     request
-    printf 'RECOVERY_FAILED=owned_launcher_not_stopped\n' > "$d/guardian-result"
+    printf 'RECOVERY_FAILED=owned_launcher_not_stopped\n' > "$d/guardian-result" || :
     exit 1
   fi
   # Only restore after verifying the known stock config and q start contract.
   if ! stock_config || [ ! -x "$q" ] || ! sh -n "$q" ||
      ! grep -Eq '^[[:space:]]*start\)' "$q"; then
     request
-    printf 'RECOVERY_FAILED=stock_preflight\n' > "$d/guardian-result"
+    printf 'RECOVERY_FAILED=stock_preflight\n' > "$d/guardian-result" || :
     exit 1
   fi
   # Two detached guardians cannot both be recovery owners.
   if ! mkdir "$d/guardian-restore-lock" 2>/dev/null; then
-    printf 'RECOVERY_SKIPPED=other_recovery_owner\n' > "$d/guardian-result"
+    printf 'RECOVERY_SKIPPED=other_recovery_owner\n' > "$d/guardian-result" || :
     exit 1
   fi
-  # One guarded q start, no stop, no firmware/config changes.
+  # One guarded q start. Unavailable recovery diagnostics NEVER prevent
+  # restarting stock Alice after the verified controller has disappeared.
   if ! stock_up; then
-    "$q" start > "$d/guardian-qstart.log" 2>&1 &
+    if [ ! -L "$d/guardian-qstart.log" ] && ( : > "$d/guardian-qstart.log" ) 2>/dev/null; then
+      qstart_log="$d/guardian-qstart.log"
+    else
+      qstart_log=/dev/null
+      printf '%s\n' 'GUARDIAN_DIAGNOSTIC=unavailable reason=qstart_log_unwritable' > "$d/guardian-result" || :
+    fi
+    "$q" start >"$qstart_log" 2>&1 &
   fi
   n=0
   stable=0
@@ -119,7 +126,7 @@ case "${1:-}" in
     if stock_up && stock_config; then
       stable=$((stable+1))
       if [ "$stable" -ge 3 ]; then
-        printf 'GUARDIAN_STOCK_RESTORED=confirmed reason=%s cleanup=%s\n' "$reason" "$cleanup" > "$d/guardian-result"
+        printf 'GUARDIAN_STOCK_RESTORED=confirmed reason=%s cleanup=%s\n' "$reason" "$cleanup" > "$d/guardian-result" || :
         exit 0
       fi
     else
@@ -129,7 +136,7 @@ case "${1:-}" in
     n=$((n+1))
   done
   request
-  printf 'RECOVERY_FAILED=stock_not_verified reason=%s\n' "$reason" > "$d/guardian-result"
+  printf 'RECOVERY_FAILED=stock_not_verified reason=%s\n' "$reason" > "$d/guardian-result" || :
   exit 1
   ;;
  *) exit 2;;
