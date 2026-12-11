@@ -20,9 +20,9 @@ class R5Stage(unittest.TestCase):
    ("newgo","59e9f83fcc77cafbe08aa34aa2709fe148e24a22812f621f375e668d7f2814dd"),
   ]: self.assertIn(key+"="+sha,s)
  def test_source_pins_exact_references(self):
-  self.assertIn("controllerblob=70dfa7709c610f80692428d94468fc59d64ef2e6",s)
+  self.assertIn("controllerblob=977116e92734fbefc01c5ee5d741a51ba0ff5823",s)
   self.assertIn("guardianblob=845cc20f89f994b5ed42af686bb8e8bea1297fbc",s)
-  self.assertIn("f3ad73e101fdc3872325c16140c763c80792e05f/r5/v2-dialogue-trial-r5.sh",s)
+  self.assertIn("09d28242cffd006f961b3ebb40cd85c17851a151/r5/v2-dialogue-trial-r5.sh",s)
   self.assertIn("1c09b5e29c4c3bad67d94eafda59b37fd5c68b21/r5/v2-guardian-signal-r5.sh",s)
  def test_copy_from_r4_only_never_replace_it(self):
   self.assertIn('src="$d/v2-binaries-r4diag"',s)
