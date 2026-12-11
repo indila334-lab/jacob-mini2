@@ -1,0 +1,27 @@
+name: R5 policy absolute-drain 30s lifecycle and no duplicate HELLO
+on:
+  push:
+    paths:
+      - "r5/policy/**"
+      - ".github/workflows/test-r5-offline-lifecycle.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  policy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - name: Test clock, session, source ACK, ALSA drain and 16-turn cap
+        run: |
+          set -euo pipefail
+          cd r5/policy
+          GO111MODULE=off go test -count=1 -v ./...
+          GO111MODULE=off go vet ./...
+          echo R5_POLICY_ABSOLUTE_DRAIN_AND_16_TURN_TESTS_PASS
+          echo R5_POLICY_NO_DEVICE_WRITES=yes
