@@ -13,10 +13,36 @@ import (
  "os"
  "strings"
  "sync"
+ "sync/atomic"
  "time"
  "github.com/coder/websocket"
  opus "github.com/skrashevich/go-opus"
 )
+// Stable, bounded event classifications for diagnostic logs: never emit
+// speech text, server JSON values, custom message names or raw payloads.
+func autoDiagnosticMessageKind(kind,state string)string{
+ switch kind{
+ case "stt","hello","listen","llm","system","error","alert","goodbye","mcp":
+  return kind
+ case "tts":
+  switch state{
+  case "start":return "tts_start"
+  case "stop":return "tts_stop"
+  case "sentence_start":return "tts_sentence"
+  default:return "tts_other"
+  }
+ default:return "other"
+ }
+}
+func autoDiagnosticEventKind(kind websocket.MessageType,payload []byte,err error)string{
+ if err!=nil{return "read_error"}
+ if kind==websocket.MessageBinary{return "audio"}
+ if kind!=websocket.MessageText{return "other"}
+ var msg leonXMessage
+ if json.Unmarshal(payload,&msg)!=nil{return "malformed"}
+ return autoDiagnosticMessageKind(msg.Type,msg.State)
+}
+
 var errAutoSessionEnded=errors.New("server closed idle session")
 // A goodbye without an unfinished response is a normal end, not a reply.
 func autoServerEnd(kind string,heard,tts bool,samples int)error{
@@ -146,6 +172,14 @@ func autoTurnCoreEventsMode(ctx context.Context,s *leonXSession,read autoPCMRead
  if explicitEnd {mode="manual";maxFrames=autoAckHardMax}
  if err:=leonXJSON(ctx,s.w,map[string]any{"session_id":s.id,"type":"listen","state":"start","mode":mode});err!=nil{return err}
  start:=time.Now()
+ // Numeric-only transport audit. Counters do not inspect or store audio or
+ // server payloads. Safe across sender and event-loop goroutines.
+ var opusPackets,opusBytes atomic.Uint64
+ var stopAtUnixNs atomic.Int64
+ defer func(){
+  mark(fmt.Sprintf("INPUT_OPUS_SENT_PACKETS=%d",opusPackets.Load()))
+  mark(fmt.Sprintf("INPUT_OPUS_SENT_BYTES=%d",opusBytes.Load()))
+ }()
  stamp:=func(k string){mark(fmt.Sprintf("%s_MS=%d",k,time.Since(start).Milliseconds()))}
  stop:=make(chan struct{})
  // The manual input may stop before cloud STT/TTS arrives. The caller must
@@ -171,6 +205,7 @@ func autoTurnCoreEventsMode(ctx context.Context,s *leonXSession,read autoPCMRead
    if !explicitEnd{return nil}
    e:=leonXJSON(ctx,s.w,map[string]any{"session_id":s.id,"type":"listen","state":"stop"})
    if e==nil{
+    stopAtUnixNs.Store(time.Now().UnixNano())
     mark("INPUT_STOP_SENT")
     // Buffered: input goroutine never waits for cloud TTS while holding the
     // producer open; release remains on the existing main turn goroutine.
@@ -195,6 +230,8 @@ func autoTurnCoreEventsMode(ctx context.Context,s *leonXSession,read autoPCMRead
    select{case <-stop:errs<-nil;return;default:}
    if !allowed(){errs<-errors.New("muted");return}
    if e2=s.w.Write(ctx,websocket.MessageBinary,packet[:z]);e2!=nil{errs<-e2;return}
+   opusPackets.Add(1)
+   opusBytes.Add(uint64(z))
    next=time.Now().Add(60*time.Millisecond)
    if explicitEnd{
     if done,reason:=detector.accept(pcm);done{
@@ -218,6 +255,8 @@ func autoTurnCoreEventsMode(ctx context.Context,s *leonXSession,read autoPCMRead
  var recognized, firstSentence string
  sentenceCount:=0
  unexpectedEventLogged:=false
+ lastBackendKind:="none"
+ firstAfterStopLogged:=false
  // A dedicated read goroutine keeps the main loop responsive to sender errors.
  type event struct{k websocket.MessageType;b []byte;e error;received time.Time}
  events:=make(chan event,1)
@@ -248,7 +287,18 @@ func autoTurnCoreEventsMode(ctx context.Context,s *leonXSession,read autoPCMRead
   case e:=<-errs:
    if e!=nil{return e};errs=nil
   case ev:=<-events:
+   // Measure when first inbound frame (or EOF) arrives AFTER stop was
+   // written, not merely when the client finished reading its local pipe.
+   if at:=stopAtUnixNs.Load();at>0&&!firstAfterStopLogged&&ev.received.UnixNano()>=at{
+    mark(fmt.Sprintf("BACKEND_FIRST_AFTER_STOP_MS=%d",(ev.received.UnixNano()-at)/int64(time.Millisecond)))
+    mark("BACKEND_FIRST_AFTER_STOP_KIND="+autoDiagnosticEventKind(ev.k,ev.b,ev.e))
+    firstAfterStopLogged=true
+   }
    if ev.e!=nil{
+    mark("BACKEND_LAST_EVENT_KIND="+lastBackendKind)
+    if at:=stopAtUnixNs.Load();at>0{
+     mark(fmt.Sprintf("BACKEND_EOF_AFTER_STOP_MS=%d",(ev.received.UnixNano()-at)/int64(time.Millisecond)))
+    }
     // Do not collapse a network EOF into "no speech". A close without STT
     // can mean many things; report only event presence and numeric close code.
     if !heard&&!tts {
@@ -258,6 +308,7 @@ func autoTurnCoreEventsMode(ctx context.Context,s *leonXSession,read autoPCMRead
    }
    if !allowed(){return errors.New("muted")}
    if ev.k==websocket.MessageBinary{
+    lastBackendKind="audio"
     if !tts||len(ev.b)==0||len(ev.b)>1275{return errors.New("unexpected audio")}
     n,e:=dec.DecodeToInt16(ev.b,pcm)
     if e!=nil||n<1||n>len(pcm){return errors.New("reply decode")}
@@ -282,6 +333,7 @@ func autoTurnCoreEventsMode(ctx context.Context,s *leonXSession,read autoPCMRead
    }
    var m leonXMessage
    if json.Unmarshal(ev.b,&m)!=nil{return errors.New("event")}
+   lastBackendKind=autoDiagnosticMessageKind(m.Type,m.State)
    if !unexpectedEventLogged && m.Type!="stt" && m.Type!="tts" &&
     m.Type!="alert" && m.Type!="goodbye" {
     // Whitelist only protocol event categories; never log untrusted JSON
