@@ -22,11 +22,13 @@ class R5PhoneRunner(unittest.TestCase):
    "59e9f83fcc77cafbe08aa34aa2709fe148e24a22812f621f375e668d7f2814dd"):
    self.assertIn(digest,s)
  def test_each_next_question_requires_own_turn_and_ready(self):
-  self.assertIn('readiness 1 JACOB_STREAM_ARMED',s)
-  self.assertIn('readiness 2 JACOB_FOLLOWUP_LISTENING_READY',s)
-  self.assertIn('readiness 3 JACOB_FOLLOWUP_LISTENING_READY',s)
-  self.assertIn('$0=="JACOB_DIALOGUE_TURN="t { armed=1;next }',s)
-  self.assertIn('armed && $0==m {found=1;exit}',s)
+  self.assertIn('readiness 1 60',s)
+  self.assertIn('readiness 2 125',s)
+  self.assertIn('readiness 3 125',s)
+  self.assertIn('[ -f "$d/ready-turn-$turn" ]',s)
+  self.assertIn('[ ! -L "$d/ready-turn-$turn" ]',s)
+  self.assertNotIn('controller.log',s)
+  self.assertNotIn('awk -v t=',s)
  def test_no_secret_telemetry_or_persistent_copy(self):
   self.assertIn('os.O_EXCL,0o600',s)
   self.assertIn('rm -f "$tmp/client.json"',s)
