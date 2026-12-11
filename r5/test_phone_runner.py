@@ -27,7 +27,10 @@ class R5PhoneRunner(unittest.TestCase):
   self.assertIn('readiness 3 125',s)
   self.assertIn('[ -f "$d/ready-turn-$turn" ]',s)
   self.assertIn('[ ! -L "$d/ready-turn-$turn" ]',s)
-  self.assertNotIn('"$d/controller.log"',s)
+  # The READY decision never reads a log; separate post-exit diagnostics may.
+  ready_block=s.split("<<'REMOTE_READY'\\n",1)[1].split("\\nREMOTE_READY\\n",1)[0]
+  self.assertNotIn('"$d/controller.log"',ready_block)
+  self.assertIn('report_ended_session()',s)
   self.assertNotIn('awk -v t=',s)
  def test_no_secret_telemetry_or_persistent_copy(self):
   self.assertIn('os.O_EXCL,0o600',s)
