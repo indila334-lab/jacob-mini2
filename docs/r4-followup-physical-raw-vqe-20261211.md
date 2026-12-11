@@ -201,3 +201,39 @@ Offline 12 exact-two-edit/regression tests passed. 18 Rust unit tests and ARMv7h
 Stage-only, rollback-protected `r4diag/install_followup_nogate_from_termux.sh` exact commit `74673b1567cc179a9ba798d9a71c8e17c8141bc8` Git **blob** `d0ca9686df42a092cd79010578298bd19979904c`: verifies current followup `8b15155...`, unchanged first Rust `b66d670...`, unchanged Go `87ffd8...`, original R4 followup `4a5e402...`, previous trial `restored`, no client credentials in trial, live stock maind/quasar_launcher2; downloads exact SHA+source-only patcher, rotates ONLY followup binary and matching controller SHA, backs up originals, archives last trial only after successful swap, verifies phone `--verify`, **does NOT run a live voice trial**. Host 16/16 safety tests, Bash syntax and no-device pass [48752109741](https://github.com/indila334-lab/jacob-mini2/actions/runs/48752109741) SUCCESS.
 
 **Owner has not run this installer on physical phone/column in this conversation yet.** Only after `R4DIAG_NOGATE_STAGED_READY_SEPARATE_LIVE` should she separately opt in to `--live`; test first wake and first audible answer, **say second question immediately after first answer when actual follow-up READY is printed**, no further local gate. Success proof still requires 2 real replies, `JACOB_DIALOGUE_TURNS_COMPLETED=2` and `JACOB_V2_RESTORE=confirmed`. A failure to get STT after sending post-READY PCM would be a different cloud/audio question and not evidence for the old local gate.
+
+## ✅ PHYSICAL TWO-TURN SUCCESS: no local volume gate R4diag (2026-12-11 09:26 UTC)
+
+**The earlier note above saying "not yet physically installed" is HISTORICAL and SUPERSEDED by this physical outcome.** Owner staged release `v2-followup-no-local-gate-20261211`, installer output included `R4DIAG_NOGATE_STAGED_READY_SEPARATE_LIVE` and `R4DIAG_NOGATE_NO_VOICE_RUN`. She then independently executed the original `bash "$HOME/jacob-r4diag/r4diag-phone.sh" --live`; **full genuine physical Mini2 log** reports:
+
+```text
+JACOB_DIALOGUE_TURN=1
+JACOB_DIALOGUE_INPUT_NUMERIC_FRAMES=120 INPUT_NUMERIC_MEAN=2 INPUT_NUMERIC_PEAK=44 INPUT_NUMERIC_ABOVE50=0 INPUT_NUMERIC_VOICED=0
+JACOB_DIALOGUE_SOURCE_RELEASE_ACK
+JACOB_DIALOGUE_STT_MS=7712
+JACOB_DIALOGUE_TTS_START_MS=7731
+JACOB_DIALOGUE_FIRST_AUDIO_MS=14272
+JACOB_DIALOGUE_TURN_PLAYBACK_DRAINED=1
+JACOB_DIALOGUE_TURN=2
+JACOB_FOLLOWUP_ARMED
+JACOB_FOLLOWUP_READY_AFTER_MS=532
+JACOB_FOLLOWUP_LISTENING_READY
+JACOB_FOLLOWUP_NO_LOCAL_VOLUME_GATE
+JACOB_DIALOGUE_INPUT_END_FALLBACK
+JACOB_DIALOGUE_INPUT_NUMERIC_FRAMES=120 INPUT_NUMERIC_MEAN=5 INPUT_NUMERIC_PEAK=39 INPUT_NUMERIC_ABOVE50=0 INPUT_NUMERIC_VOICED=0
+JACOB_DIALOGUE_SOURCE_RELEASE_ACK
+JACOB_DIALOGUE_STT_MS=7687
+JACOB_DIALOGUE_TTS_START_MS=7689
+JACOB_DIALOGUE_FIRST_AUDIO_MS=10216
+JACOB_DIALOGUE_TURN_PLAYBACK_DRAINED=2
+JACOB_DIALOGUE_TURNS_COMPLETED=2
+JACOB_V2_LAUNCHER_EXIT=0
+JACOB_V2_AUDIO_PATH=success
+JACOB_V2_RESTORE=stock_processes_and_config_verified
+JACOB_V2_RESTORE=confirmed
+JACOB_V2_TRIAL_COMPLETE
+```
+
+**Conclusion:** First physical evidence of two complete real STT/TTS turns and stock service restoration in current R4diag. The second post-VQE stream remained objectively quiet (mean 5), **yet XiaoZhi processed input and produced its second response** when local threshold was bypassed; previously a calibration mean of 135 made the gate require 270 (2×) for three consecutive 32ms frames while observed max gate level was only 99. Thus self-imposed local gate, not necessarily broken microphone, was the confirmed proximal blockade. User has not separately provided *content* of latest second reply, so do not equate STT+TTS markers with verbatim faithful recognition or claim exact text.
+
+**Architecture follow-through:** [🩵 docs/TURQUOISE_BOUNDARIES.md](TURQUOISE_BOUNDARIES.md) creates an explicit inventory, formulas, observed values, scope, positive-path tests and rollback for every threshold. [scripts/audit_runtime_boundaries.py](../scripts/audit_runtime_boundaries.py) provides an advisory read-only comparison of old 270 vs real 99; never block a launch. Distinguish HARD hardware/privacy/stock recovery boundaries from SOFT speech heuristics and avoid claiming platform "blocking" absent actual platform evidence. Do not gratuitously weaken real mute, source ACK, binary integrity or restore.
