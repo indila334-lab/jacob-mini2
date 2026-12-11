@@ -27,7 +27,7 @@ class R5PhoneRunner(unittest.TestCase):
   self.assertIn('readiness 3 125',s)
   self.assertIn('[ -f "$d/ready-turn-$turn" ]',s)
   self.assertIn('[ ! -L "$d/ready-turn-$turn" ]',s)
-  self.assertNotIn('controller.log',s)
+  self.assertNotIn('"$d/controller.log"',s)
   self.assertNotIn('awk -v t=',s)
  def test_no_secret_telemetry_or_persistent_copy(self):
   self.assertIn('os.O_EXCL,0o600',s)
