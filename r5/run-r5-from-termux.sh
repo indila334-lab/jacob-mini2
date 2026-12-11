@@ -28,7 +28,7 @@ pidof maind >/dev/null && pidof quasar_launcher2 >/dev/null
 sha(){ sha256sum "$1" | cut -d ' ' -f 1; }
 b="$d/v2-binaries-r5"
 r4="$d/v2-binaries-r4diag"
-[ "$(sha "$b/jacob-auto-connector-arm")" = 59e9f83fcc77cafbe08aa34aa2709fe148e24a22812f621f375e668d7f2814dd ]
+[ "$(sha "$b/jacob-auto-connector-arm")" = 8e0cd2527d0f9235b3fcc92f13132c9f4a957434f86f959e0fbb50ee73400716 ]
 [ "$(sha "$b/jacob_stream_capture")" = b66d670740ef6d252c870902b599babab2630058b1365b80385b6c223fb9b57c ]
 [ "$(sha "$b/jacob_followup_capture")" = 76244322abcada4d078c9afbad1f0cf154607c84f4fefb23c133c86fd322a7d6 ]
 [ "$(sha "$b/pcm-output-armhf")" = "$(sha "$r4/pcm-output-armhf")" ]
