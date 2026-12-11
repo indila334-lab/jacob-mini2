@@ -17,7 +17,7 @@
 
 `connector/device-dialogue.go` baseline Git blob `1cac5541ce62a7b6af7ca432a0d19d492ebdb652` неизменен. `r5/device-dialogue-r5.go` является отдельной реализацией; `r5/prepare-r5-source.py` меняет entrypoint **только внутри временной CI папки**. R4 исходники не перезаписываются.
 
-**R5 ARM Go release:** [v2-dialogue-connector-r5-multiturn-20261211](https://github.com/indila334-lab/jacob-mini2/releases/tag/v2-dialogue-connector-r5-multiturn-20261211), бинарный SHA256 `59e9f83fcc77cafbe08aa34aa2709fe148e24a22812f621f375e668d7f2814dd`. [GitHub Actions build 48757150695](https://github.com/indila334-lab/jacob-mini2/actions/runs/48757150695): PASS + ARM32 static binary + старые работающие и новые тесты.
+**Историческая первая ARM-сборка R5 без независимых READY-сигналов:** [v2-dialogue-connector-r5-multiturn-20261211](https://github.com/indila334-lab/jacob-mini2/releases/tag/v2-dialogue-connector-r5-multiturn-20261211), SHA256 `59e9f83fcc77cafbe08aa34aa2709fe148e24a22812f621f375e668d7f2814dd`. **НЕ устанавливать её для текущей R5:** новый phone runner использует независимые READY-маркеры, которых в первой сборке нет. **Актуальный** R5 ARM ELF SHA256 `8e0cd2527d0f9235b3fcc92f13132c9f4a957434f86f959e0fbb50ee73400716`, зелёная [сборка 48764048941](https://github.com/indila334-lab/jacob-mini2/actions/runs/48764048941).
 
 Остальные три бинарника копируются **только в новую** `$stage/v2-binaries-r5` из физически проверенной `$stage/v2-binaries-r4diag`:
 - first Rust: `b66d670740ef6d252c870902b599babab2630058b1365b80385b6c223fb9b57c`
@@ -61,18 +61,33 @@
 
 **Реальные стендовые подтверждения:** [24 host-теста контроллера и диагностики](https://github.com/indila334-lab/jacob-mini2/actions/runs/48762500574) и [15 тестов установщика с реальным HTTP-скачиванием именно закреплённых controller, guardian и ELF](https://github.com/indila334-lab/jacob-mini2/actions/runs/48762576721). Все прошли, **Mini2 не меняли**. Подробное правило внесено в [🩵 Бирюзовый реестр](../docs/TURQUOISE_BOUNDARIES.md).
 
-**Актуальная установка только stage-only** (не использовать предыдущую ссылку на старый installer):
+**Актуальная установка только stage-only** (предыдущие команды на `dfe5...` и `572e...` устарели):
 
 ```bash
 f="$HOME/jacob-r5-stage.sh"
-curl -fLsS --retry 2 --max-time 60 "https://raw.githubusercontent.com/indila334-lab/jacob-mini2/dfe5f367a81527911a01f4045752bdcca718486b/r5/stage-r5-from-termux.sh" -o "$f"
-test "$(git hash-object "$f")" = "258ae8aca094936941ab8438252cfc30069e3e7e"
+curl -fLsS --retry 2 --max-time 60 "https://raw.githubusercontent.com/indila334-lab/jacob-mini2/129509c513a56054305cefad5643a777e8b41d38/r5/stage-r5-from-termux.sh" -o "$f"
+test "$(git hash-object "$f")" = "5e1a38710f48799ff34496f0c37478494c1015f9"
 bash -n "$f" && bash "$f" --stage-only
 ```
 
 Эта команда готовит файлы R5 **без запуска голоса**, после неё необходимо отдельно подтвердить установку по выводу Termux, не объявлять успех заранее.
 
-## 6. Порядок приёмки
+## 6. Реальная проверка случая «журнал потерян» (дополнение 11.12.2026)
+
+**Разделены три канала: управление, оповещение, диагностика.** Результат Go и аппаратное восстановление Алисы независимы от текстовых файлов. Сам ARM R5 теперь читает только настоящее сообщение Rust `JACOB_STREAM_ARMED` для первого хода и `JACOB_FOLLOWUP_LISTENING_READY` для последующих. Вместо разбора `controller.log` атомарно создаются `v2-dialogue-trial-r5/ready-turn-1`, `ready-turn-2` и т. д. Телефон читает только **свой номер READY-файла**, а не журнальные строки старого хода. Ошибка записи READY диагностируется, но не прерывает PCM; при отсутствии подтверждения телефон не выдаёт ложную подсказку «микрофон готов».
+
+- При **недоступном `controller.log`** собственный контроллер R5 запускается с выводом в `/dev/null`, но продолжает писать обязательные операционные квитанции `armed`, `exit` и `restored` отдельно. Сами операционные квитанции не превращены в «мягкие» ограничения: отсутствие `armed` по-настоящему означает, что запуск не подтверждён.
+- При **недоступном `guardian.log`** отдельный guardian всё равно может запуститься и выдать `guardian-armed`.
+- При **недоступном `guardian-qstart.log` или `guardian-result`** аварийное восстановление штатной Алисы всё равно вызывает `q start`, но **только** после подтверждённой потери контроллера и успешных проверок владельца и штатной конфигурации.
+- Настоящие `Go exit != 0`, `R5_CONTROLLER_NOT_ARMED` и `JACOB_V2_RESTORE=NOT_CONFIRMED` остаются настоящими отказами. Невозможность записать диагностический текст никогда не подменяет эти итоги.
+
+**Стендовые доказательства:** [33 теста полного контроллера и guardian, включая реально исполняемый в изоляции shell-код с повреждёнными журналами](https://github.com/indila334-lab/jacob-mini2/actions/runs/48766026153), [тесты телефонного READY без журнала](https://github.com/indila334-lab/jacob-mini2/actions/runs/48764645079), [ARM Go со встроенным независимым сигналом](https://github.com/indila334-lab/jacob-mini2/actions/runs/48764048941). **Эти тесты не означают, что R5 уже прошла физический трёхходовый разговор.**
+
+**Факт внешнего отказа:** попытка публикации нового ARM Go через GitHub Actions Releases закончилась `HTTP 403 Resource not accessible by integration`: [run 48764546275](https://github.com/indila334-lab/jacob-mini2/actions/runs/48764546275). Это **действительное ограничение прав на Release**, не порог речи и не неисправность колонки. В пределах разрешённой записи файлов в репозиторий тот же проверенный ARM ELF помещён в [17 неизменяемых Git blob частей](../r5/binaries/20261211-ready/manifest.json) в commit `8cc27466a09324403c79e4316777e2ad09097e71`. Установщик по HTTP скачивает **реальные 17 частей**, проверяет gzip SHA256 `0f21d5295ae1f488f1acab8818959bf774bcb2cded7597401de00a7b2e9de388`, разжимает и проверяет ARM ELF SHA256 `8e0cd2527d0f9235b3fcc92f13132c9f4a957434f86f959e0fbb50ee73400716`. Все 16 тестов и скачивания прошли: [stage CI 48766131197](https://github.com/indila334-lab/jacob-mini2/actions/runs/48766131197). R4diag не трогали.
+
+Это часть [🩵 Бирюзового правила: диагностические отказы не управляют жизненным циклом](../docs/TURQUOISE_BOUNDARIES.md).
+
+## 7. Порядок приёмки
 
 1. **Только чтение / сравнение**: актуальный baseline R4diag и stock `--verify`, точные SHA трёх уже доказанных ELF и независимый SHA плеера.
 2. Stage-only нового R5. Результат `R5_STAGE_READY_SEPARATE_LIVE=yes` + `R5_STAGE_NO_VOICE_RUN=yes`. Ничего ещё не звучит.
