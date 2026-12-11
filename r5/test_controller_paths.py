@@ -23,6 +23,8 @@ class R5Isolation(unittest.TestCase):
   self.assertIn('sh "$stage/v2-dialogue-trial-r5.sh" detached',s)
   self.assertIn('d="$stage/v2-dialogue-trial-r5"',s)
   self.assertIn('v2-guardian-signal-r5.sh',s)
+  self.assertIn('watch "$d" "$" "$owner_start" "$guardian_budget"',s)
+  self.assertNotIn('watch "$d" "$" "$owner_start"',s)
   self.assertNotIn('sh "$stage/v2-dialogue-trial-r4diag.sh" detached',s)
   self.assertNotIn('sh "$stage/v2-dialogue-trial-r4.sh" detached',s)
  def test_separate_r5_binary_paths_and_optin(self):
@@ -66,7 +68,7 @@ class R5Isolation(unittest.TestCase):
   self.assertNotIn('die three_turns',s)
  def test_guard_stock_and_owner_cleanup_required(self):
   for m in ['stock_up()','stock_down()','stock_config()','restore()',
-    'trap restore EXIT','same "$1" "$2"','JACOB_V2_RESTORE=stock_processes_and_config_verified',
+    'trap restore EXIT','identity "$1"','JACOB_V2_RESTORE=stock_processes_and_config_verified',
     'JACOB_V2_STOCK_STOPPED=yes','gpio414/value']:
    self.assertIn(m,s)
  def test_no_r4_source_or_script_overwrite(self):
