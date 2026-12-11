@@ -1,4 +1,4 @@
-name: R4 six-channel stage preserves R2-R4 protections and numeric first turn
+name: R4 no local followup amplitude gate stage preserves baseline R2-R4 and stock
 on:
   push:
     paths:
@@ -15,10 +15,10 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - name: Verify controller-only six-channel probe install and rollback
+      - name: Verify no-local-gate stage-only controller SHA swap and rollback
         run: |
           set -euo pipefail
           bash -n r4diag/install_followup_nogate_from_termux.sh
           python3 -m unittest r4diag/test_followup_nogate_stage.py -v
-          echo R4_ALSA_6_LANE_STAGE_16_HOST_TESTS_PASS
-          echo R4_ALSA_6_LANE_STAGE_NO_DEVICE_ACTION=yes
+          echo R4_NOGATE_FOLLOWUP_STAGE_16_HOST_TESTS_PASS
+          echo R4_NOGATE_FOLLOWUP_STAGE_NO_DEVICE_ACTION=yes
