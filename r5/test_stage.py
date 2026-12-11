@@ -21,9 +21,9 @@ class R5Stage(unittest.TestCase):
   ]: self.assertIn(key+"="+sha,s)
  def test_source_pins_exact_references(self):
   self.assertIn("controllerblob=70dfa7709c610f80692428d94468fc59d64ef2e6",s)
-  self.assertIn("guardianblob=0ecd5312804af2f92845132afe04debacad269f9",s)
+  self.assertIn("guardianblob=845cc20f89f994b5ed42af686bb8e8bea1297fbc",s)
   self.assertIn("f3ad73e101fdc3872325c16140c763c80792e05f/r5/v2-dialogue-trial-r5.sh",s)
-  self.assertIn("7c5909c02fd18e3687f593f44dd26bedb2166867/r5/v2-guardian-signal-r5.sh",s)
+  self.assertIn("1c09b5e29c4c3bad67d94eafda59b37fd5c68b21/r5/v2-guardian-signal-r5.sh",s)
  def test_copy_from_r4_only_never_replace_it(self):
   self.assertIn('src="$d/v2-binaries-r4diag"',s)
   self.assertIn('cp -p "$src/$f" "$target/$f"',s)
