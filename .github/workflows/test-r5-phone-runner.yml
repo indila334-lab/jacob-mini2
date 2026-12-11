@@ -1,0 +1,23 @@
+name: R5 phone runner ordered readiness + source credential safety (offline)
+on:
+  push:
+    paths:
+      - "r5/run-r5-from-termux.sh"
+      - "r5/test_phone_runner.py"
+      - ".github/workflows/test-r5-phone-runner.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  no-device:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate R5 3-turn owner prompts, no early followup and no R4 overwrite
+        run: |
+          set -euo pipefail
+          bash -n r5/run-r5-from-termux.sh
+          python3 -m unittest r5/test_phone_runner.py -v
+          echo R5_PHONE_RUNNER_9_HOST_TESTS_PASS
+          echo R5_PHONE_RUNNER_NO_PHYSICAL_VOICE_RUN=yes
