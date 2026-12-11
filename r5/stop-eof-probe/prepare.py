@@ -29,7 +29,7 @@ PATCHES=(
      '    // Do not collapse a network EOF into "no speech". A close without STT\n'),
 )
 def inject(text):
-    if any(marker in text for marker in MARKERS):
+    if any('stamp("'+marker.removesuffix("_MS")+'")' in text for marker in MARKERS):
         raise ValueError("R5_STOP_EOF_ALREADY_INSTRUMENTED")
     changed=text
     for old,new in PATCHES:
