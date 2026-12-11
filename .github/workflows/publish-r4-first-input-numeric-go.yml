@@ -1,0 +1,43 @@
+name: Publish pinned R4 first-input numeric-only diagnostic Go
+on:
+  push:
+    paths:
+      - ".github/workflows/publish-r4-first-input-numeric-go.yml"
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact green Go ARMv7 fixture run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run=48678302709
+          tested=e997af913875e0a0721b6d01e9213b44cd3801f5
+          newsha=87ffd8d880b4c13b3b298ad4d518a362fc42b42def7ebe6ec5b858f82cae5c5a
+          test "$(gh run view "$run" -R "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)" = success
+          test "$(gh run view "$run" -R "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = "$tested"
+          gh run download "$run" -R "$GITHUB_REPOSITORY" -n jacob-auto-connector-arm-r4-first-input-numeric -D r4-connector
+          test -s r4-connector/jacob-auto-connector-arm
+          test -s r4-connector/APACHE-2.0-UPSTREAM-LICENSE
+          printf '%s  %s\n' "$newsha" r4-connector/jacob-auto-connector-arm | sha256sum -c -
+          file r4-connector/jacob-auto-connector-arm | grep -q 'ELF 32-bit.*ARM'
+          (cd r4-connector && sha256sum jacob-auto-connector-arm APACHE-2.0-UPSTREAM-LICENSE > SHA256SUMS)
+          echo R4_FIRSTINPUT_NUMERIC_GO_ARM_SHA_VERIFIED
+      - name: Publish new immutable R4diag Go prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=v2-dialogue-connector-firstinput-numeric-20261211
+          if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "R4_FIRSTINPUT_RELEASE_ALREADY_EXISTS=$tag"
+            exit 0
+          fi
+          gh release create "$tag" r4-connector/jacob-auto-connector-arm r4-connector/SHA256SUMS r4-connector/APACHE-2.0-UPSTREAM-LICENSE -R "$GITHUB_REPOSITORY" --target e997af913875e0a0721b6d01e9213b44cd3801f5 --title "R4diag: first-input numeric-only level and close-event telemetry" --notes "Numeric-only Go diagnostic from exact green ARMv7 fixture run 48678302709, SHA256 87ffd8d880b4c13b3b298ad4d518a362fc42b42def7ebe6ec5b858f82cae5c5a. Adds input envelope mean/peak, threshold-bin counts and numeric WebSocket close code, with whitelisted unexpected event category only; never logs PCM, text, secrets or backend payloads. Audio input, Opus encoding, 7.2s manual-stop fallback, existing source release ACK, hardware mute, speaker player, one XiaoZhi session and stock rollback unchanged. No Mini 2 deployment; requires separately guarded and SHA-aligned stage before a physical test." --prerelease
+          echo R4_FIRSTINPUT_NUMERIC_GO_RELEASE_PUBLISHED
