@@ -33,3 +33,12 @@ Built a **build-time opt-in** only `followup/channel_diag_overlay.py`, composed 
 ## Operational status
 
 Owner phone battery was **7%** at trial. Do not start another live or SSH session until connected to power. Old R2/R3/R4 untouched, stock Alice currently restored.
+
+## Offline 6-lane probe built and staged installer prepared (2026-12-11 00:25 UTC)
+
+- CI [48680624017](https://github.com/indila334-lab/jacob-mini2/actions/runs/48680624017) **SUCCESS**: materialized exact pinned Pulsar+R4 raw/VQE source, added six interleaved S16 ALSA physical lane counters, passed **18 Rust tests**, ARMv7hf ELF/glibc audit and hash verification. Corresponding source preserved, no audio recording. ELF SHA256 `8b15155a054271d724c649e0be5f6edf42e8abe19a43b9ccacf14b637b66d795`.
+- Published independent prerelease [v2-followup-alsachannels-diag-20261211](https://github.com/indila334-lab/jacob-mini2/releases/tag/v2-followup-alsachannels-diag-20261211), with ELF, original source, license and SHA256SUMS. This is a staged candidate, **not installed** on Mini 2 yet.
+- Stage-only Termux script `r4diag/install_followup_alsachannels_from_termux.sh` exact commit `cc58a500303c17c6032716f543dd6ad8fe599212`, Git blob `73985ccc9c470e9f4eb8b1934c0360bbdf11a90b`; verifies active raw/VQE previous followup SHA `d31f1bc...`, original legacy R4 followup SHA `4a5e402...`, existing numeric Go SHA `87ffd8...`, pin match to current controller and stock process/previous restored trial; changes only followup ELF and its single controller pin, retaining all other voice/Go/phone logic. Verifies existing `--verify` both before and after stage and uses backups, atomic swap and rollback. `--live` is never run by stage. It does NOT impose old log-content or phone-prompt text checks.
+- Offline host-only CI [48681246395](https://github.com/indila334-lab/jacob-mini2/actions/runs/48681246395) **SUCCESS, 14/14 tests**, including exact controller Go untouched, Stage R2/R3/R4 protections preserved and shell syntax.
+- **Physical next step requires owner phone connected to power:** the owner reported **7% battery**, so no further live/staging test is appropriate until charged. The numeric per-lane probe can answer whether one PDM mic channel has more energy than others, or all lanes are silent. No claim is made that this probe repairs speech input or that per-lane levels have been observed on the real device.
+
