@@ -51,6 +51,10 @@ class R5Isolation(unittest.TestCase):
   for bad in ("/v2-dialogue-trial-r4","/v2-live-trial", "systemctl", "quasar/q"):
    self.assertNotIn(bad,g)
   self.assertIn('same "$pid" "$token"',g)
+  self.assertIn("GUARDIAN_STOCK_RESTORED=confirmed",g)
+  self.assertIn('"$q" start',g)
+  self.assertIn('guardian-restore-lock',g)
+  self.assertIn('RECOVERY_DEFERRED_TO_LIVE_CONTROLLER',g)
  def test_go_shell_guardian_budgets_are_consistent(self):
   self.assertIn('go_budget=$((125 * turns + 50))',s)
   self.assertIn('controller_budget=$((go_budget + 30))',s)
