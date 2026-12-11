@@ -1,0 +1,57 @@
+name: R5 isolated stop-to-STT-or-EOF diagnostics, ARM build (no device)
+on:
+  push:
+    paths:
+      - "r5/stop-eof-probe/**"
+      - ".github/workflows/test-r5-stop-eof-probe.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify-and-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - name: Validate surgical changes and frozen source without device
+        run: |
+          set -euo pipefail
+          python3 -m unittest r5/stop-eof-probe/test_prepare.py -v
+          test "$(git hash-object r5/auto-connector-r4diag.go)" = 825ad137e1c15ca51f0cdfd2d52716ed566fee87
+          test "$(git hash-object connector/device-dialogue.go)" = 1cac5541ce62a7b6af7ca432a0d19d492ebdb652
+          echo R5_STOP_EOF_BASELINE_R4_UNCHANGED=yes
+      - name: Prepare pinned upstream and isolated instrumented Go module
+        run: |
+          set -euo pipefail
+          upstream=c6abbdff4c680ba63192d15edd2d3f44bb50b0db
+          git init -q "$RUNNER_TEMP/quasar"
+          git -C "$RUNNER_TEMP/quasar" fetch --depth 1 https://github.com/skrashevich/quasar-bridge.git "$upstream"
+          git -C "$RUNNER_TEMP/quasar" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/quasar" rev-parse HEAD)" = "$upstream"
+          python3 connector/overlay/apply_overlay.py "$RUNNER_TEMP/quasar"
+          python3 connector/overlay/build_audio_connector.py "$RUNNER_TEMP/quasar" "$RUNNER_TEMP/adapter"
+          python3 r5/stop-eof-probe/prepare.py "$GITHUB_WORKSPACE" "$RUNNER_TEMP/adapter"
+          cp "$RUNNER_TEMP/quasar/LICENSE" "$RUNNER_TEMP/adapter/APACHE-2.0-UPSTREAM-LICENSE"
+          cd "$RUNNER_TEMP/adapter"
+          go mod tidy
+          go test -count=1 -run 'TestAutoAckFirstSourceReleasedOnManualStopBeforeBackendTTS|TestAutoAckManualStopCompletesDelayedBackend|TestR4ServerEOFWithoutSTTAfterListenStopFailsClosed|TestR5' -v .
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/jacob-auto-connector-arm-r5-stopeof" .
+          file "$RUNNER_TEMP/jacob-auto-connector-arm-r5-stopeof"
+          sha256sum "$RUNNER_TEMP/jacob-auto-connector-arm-r5-stopeof"
+          echo R5_STOP_EOF_MOCK_SERVER_SUCCESS_AND_ABRUPT_CLOSE_PASS
+          echo R5_STOP_EOF_ARMV7_DIAGNOSTIC_BUILD_PASS
+          echo R5_STOP_EOF_NO_DEVICE_RUN=yes
+          mkdir -p "$GITHUB_WORKSPACE/build-output"
+          cp "$RUNNER_TEMP/jacob-auto-connector-arm-r5-stopeof" "$GITHUB_WORKSPACE/build-output/"
+          cp "$RUNNER_TEMP/adapter/APACHE-2.0-UPSTREAM-LICENSE" "$GITHUB_WORKSPACE/build-output/"
+      - name: Publish isolated ARMv7 diagnostic artifact only
+        uses: actions/upload-artifact@v4
+        with:
+          name: r5-stopeof-armv7-diagnostic-not-installed
+          path: build-output/
+          if-no-files-found: error
+          retention-days: 7
