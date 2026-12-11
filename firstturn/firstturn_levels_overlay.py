@@ -164,6 +164,28 @@ struct OnCaptureExit<F: FnOnce()>(Option<F>);""")
     post_after1s.report("POSTAFTER1S");
     drop(disable);
     if h.stats().dropped_frames!=0{return Err("capture dropped frames");}""")
+    s=once(s,
+"""mod tests{
+    use super::*;""",
+"""mod tests{
+    use super::*;
+    #[test] fn firstmic_numeric_counters_ignore_speech_content(){
+        let mut d=FirstMicPhase::default();
+        d.push([0,5,100,200,25,2],[0,9,180,210,60,8],8,20);
+        d.push([4,100,99,1,0,0],[6,140,110,5,0,0],4,25);
+        assert_eq!(d.events,2);
+        assert_eq!(d.mean_sums,[4,105,199,201,25,2]);
+        assert_eq!(d.peaks,[6,140,180,210,60,8]);
+        assert_eq!(d.above100,[0,1,1,1,0,0]);
+        assert_eq!(d.vqe_sum,12);
+        assert_eq!(d.vqe_peak,25);
+    }
+    #[test] fn firstmic_numeric_zero_events_are_safe_to_report(){
+        let d=FirstMicPhase::default();
+        assert_eq!(d.events,0);
+        assert_eq!(d.peaks,[0;6]);
+        d.report("EMPTY");
+    }""")
     return s
 
 def main(args):
