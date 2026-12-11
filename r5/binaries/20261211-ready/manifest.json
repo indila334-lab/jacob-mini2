@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "source": "GitHub Actions 48764048941 / artifact jacob-auto-connector-arm-r5-multiturn-isolated",
+  "source_commit": "5aa4e302c021581c1a0756d60de6d408015c3252",
+  "source_elf_sha256": "8e0cd2527d0f9235b3fcc92f13132c9f4a957434f86f959e0fbb50ee73400716",
+  "gzip_sha256": "0f21d5295ae1f488f1acab8818959bf774bcb2cded7597401de00a7b2e9de388",
+  "parts": [
+    {
+      "name": "go.gz.part000",
+      "git_blob_sha": "d327ec69499f6fb77f81ee08625ebd13ab349d53"
+    },
+    {
+      "name": "go.gz.part001",
+      "git_blob_sha": "fe501829fb651bb1e5ae3f3a51ec951d989bbe16"
+    },
+    {
+      "name": "go.gz.part002",
+      "git_blob_sha": "ae4d5ac6b5341489d393f68f16d73ae198efb500"
+    },
+    {
+      "name": "go.gz.part003",
+      "git_blob_sha": "9957c36057bd20f1eec2d5477683410d690ae58b"
+    },
+    {
+      "name": "go.gz.part004",
+      "git_blob_sha": "65f7e12d3101417254dac26dff8e51e4ea0a5969"
+    },
+    {
+      "name": "go.gz.part005",
+      "git_blob_sha": "c486b3ce0e7edc344fcb78c6dfca18f295ceb318"
+    },
+    {
+      "name": "go.gz.part006",
+      "git_blob_sha": "adc484ea178b7eb655eda52e077322110b81ab19"
+    },
+    {
+      "name": "go.gz.part007",
+      "git_blob_sha": "3d2f56e48d19ab866d091ac5299c499965c2fddb"
+    },
+    {
+      "name": "go.gz.part008",
+      "git_blob_sha": "ae3f7e64eeaa623f978ec9cef24731c88f482078"
+    },
+    {
+      "name": "go.gz.part009",
+      "git_blob_sha": "1b04b81b887c531d33c64c3f46e41b2c0fc01eff"
+    },
+    {
+      "name": "go.gz.part010",
+      "git_blob_sha": "121a82d2454e318b04c5a977433d5d5480e5cc9f"
+    },
+    {
+      "name": "go.gz.part011",
+      "git_blob_sha": "7fc4c61ab74c61be0913f0ccd5f7130fbce74b17"
+    },
+    {
+      "name": "go.gz.part012",
+      "git_blob_sha": "8134038c8c85aacd426266f01dc3507afba343ce"
+    },
+    {
+      "name": "go.gz.part013",
+      "git_blob_sha": "1ae2d6b5b75147f3eba38adf69679692d81e2f94"
+    },
+    {
+      "name": "go.gz.part014",
+      "git_blob_sha": "86a9790f4c61abb6eff77546acb64ad152f83a8c"
+    },
+    {
+      "name": "go.gz.part015",
+      "git_blob_sha": "f24dc3b90b83b0a0eae51c4440c7bdd89c480eff"
+    },
+    {
+      "name": "go.gz.part016",
+      "git_blob_sha": "b43f2796c390544c65bfd21f04b31d83bf317e8b"
+    }
+  ],
+  "publication_note": "Authenticated GitHub repository contents write. GitHub Actions Releases endpoint returned HTTP 403; no release was created. Gzip chunks are immutable blobs of the successfully tested artifact; installer concatenates and validates compressed and ELF SHA256. No R4 files touched."
+}
