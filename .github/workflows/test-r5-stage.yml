@@ -1,0 +1,23 @@
+name: R5 stage-only SHA provenance and R4diag non-mutation tests
+on:
+  push:
+    paths:
+      - "r5/stage-r5-from-termux.sh"
+      - "r5/test_stage.py"
+      - ".github/workflows/test-r5-stage.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  no-device:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate sole new R5 namespace, pinned release and rollback-safe prep
+        run: |
+          set -euo pipefail
+          bash -n r5/stage-r5-from-termux.sh
+          python3 -m unittest r5/test_stage.py -v
+          echo R5_STAGE_12_HOST_TESTS_PASS
+          echo R5_STAGE_HARDWARE_UNTOUCHED=yes
