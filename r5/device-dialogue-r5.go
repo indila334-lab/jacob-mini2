@@ -70,7 +70,7 @@ func (s *deviceSource) abort(){
         _ = s.wait()
     }
 }
-func deviceSourceStart(ctx context.Context,path string,followup bool)(*deviceSource,error){
+func deviceSourceStart(ctx context.Context,path string,followup bool,turn int,binDir string)(*deviceSource,error){
     pcmR,pcmW,e:=os.Pipe();if e!=nil{return nil,e}
     stopR,stopW,e:=os.Pipe();if e!=nil{pcmR.Close();pcmW.Close();return nil,e}
     receiptR,receiptW,e:=os.Pipe();if e!=nil{pcmR.Close();pcmW.Close();stopR.Close();stopW.Close();return nil,e}
@@ -79,7 +79,9 @@ func deviceSourceStart(ctx context.Context,path string,followup bool)(*deviceSou
     cmd:=exec.CommandContext(ctx,path,mode)
     cmd.Stdin=stopR
     cmd.Stdout=pcmW
-    cmd.Stderr=os.Stderr
+    // Rust readiness goes through an independent marker, not controller.log.
+    // The observer ALWAYS acknowledges stderr bytes, even if logging fails.
+    cmd.Stderr=newR5ReadyObserver(os.Stderr,binDir,turn,followup)
     cmd.ExtraFiles=[]*os.File{receiptW}
     e=cmd.Start()
     pcmW.Close();stopR.Close();receiptW.Close()
@@ -193,7 +195,7 @@ func runDeviceDialogueR5()error{
         fmt.Fprintf(os.Stderr,"JACOB_DIALOGUE_TURN=%d\n",i+1)
         sourcePath:=first
         if i!=0{sourcePath=followup}
-        source,e:=deviceSourceStart(ctx,sourcePath,i!=0)
+        source,e:=deviceSourceStart(ctx,sourcePath,i!=0,i+1,dir)
         if e!=nil{return e}
         var player *devicePlayer
         // Every turn must clean up its own owned children even if cloud fails.
