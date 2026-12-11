@@ -997,10 +997,50 @@ func TestR4ServerEOFWithoutSTTAfterListenStopFailsClosed(t *testing.T){
  for _,want:=range []string{
   "INPUT_END_FALLBACK","INPUT_NUMERIC_FRAMES=120",
   "INPUT_NUMERIC_MEAN=0","INPUT_STOP_SENT","SOURCE_RELEASE_ACK",
-  "BACKEND_CLOSED_BEFORE_STT_CLOSE_CODE=","BACKEND_UNEXPECTED_EVENT_KIND=error"}{
+  "BACKEND_CLOSED_BEFORE_STT_CLOSE_CODE=","BACKEND_UNEXPECTED_EVENT_KIND=error",
+  "BACKEND_FIRST_AFTER_STOP_MS=","BACKEND_FIRST_AFTER_STOP_KIND=error",
+  "BACKEND_LAST_EVENT_KIND=error","BACKEND_EOF_AFTER_STOP_MS=",
+  "INPUT_OPUS_SENT_PACKETS=120","INPUT_OPUS_SENT_BYTES="}{
   if !strings.Contains(logs,want){t.Fatalf("missing %s from %s",want,logs)}
  }
  if strings.Contains(logs,"private-fixture-speech"){
   t.Fatal("untrusted backend message leaked into diagnostic log")
+ }
+}
+
+
+func TestR4TransportDiagnosticEventCategoriesRedactUntrustedText(t *testing.T){
+ for _,tc:=range []struct{
+  kind,state,want string
+ }{
+  {"stt","","stt"},{"tts","start","tts_start"},
+  {"tts","stop","tts_stop"},{"tts","sentence_start","tts_sentence"},
+  {"tts","private-speech-content","tts_other"},
+  {"llm","","llm"},{"error","","error"},{"arbitrary-server-type","","other"},
+  {"goodbye","","goodbye"},
+ }{
+  got:=autoDiagnosticMessageKind(tc.kind,tc.state)
+  if got!=tc.want{t.Fatalf("%v got=%s",tc,got)}
+  if strings.Contains(got,"private"){t.Fatal("untrusted event contents leaked")}
+ }
+ if got:=autoDiagnosticEventKind(websocket.MessageBinary,[]byte("private-audio"),nil);got!="audio"{
+  t.Fatal("audio frame must not log payload",got)
+ }
+ if got:=autoDiagnosticEventKind(websocket.MessageText,[]byte("not json"),nil);got!="malformed"{
+  t.Fatal("malformed event must not log payload",got)
+ }
+ e:=io.EOF
+ if got:=autoDiagnosticEventKind(websocket.MessageText,[]byte(`{"type":"stt","text":"private-name"}`),e);got!="read_error"{
+  t.Fatal("EOF must be an error category",got)
+ }
+ for _,raw:=range []string{
+  `{"type":"stt","text":"private-name"}`",
+  `{"type":"tts","state":"start","text":"private-name"}`",
+  `{"type":"unexpected","text":"private-name"}`",
+ }{
+  got:=autoDiagnosticEventKind(websocket.MessageText,[]byte(raw),nil)
+  if strings.Contains(got,"private")||strings.Contains(got,"name"){
+   t.Fatalf("untrusted server payload leaked: %s",got)
+  }
  }
 }
