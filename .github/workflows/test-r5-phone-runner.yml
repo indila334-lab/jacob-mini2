@@ -4,6 +4,7 @@ on:
     paths:
       - "r5/run-r5-from-termux.sh"
       - "r5/test_phone_runner.py"
+      - "r5/test_phone_ready_runtime.py"
       - ".github/workflows/test-r5-phone-runner.yml"
   workflow_dispatch:
 permissions:
@@ -18,6 +19,6 @@ jobs:
         run: |
           set -euo pipefail
           bash -n r5/run-r5-from-termux.sh
-          python3 -m unittest r5/test_phone_runner.py -v
-          echo R5_PHONE_RUNNER_9_HOST_TESTS_PASS
+          python3 -m unittest r5/test_phone_runner.py r5/test_phone_ready_runtime.py -v
+          echo R5_PHONE_RUNNER_WITH_INDEPENDENT_READY_PASS
           echo R5_PHONE_RUNNER_NO_PHYSICAL_VOICE_RUN=yes
