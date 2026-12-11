@@ -51,12 +51,33 @@
 
 **Честная граница:** существующая no-gate запись начинает передавать звук сразу после READY. Следовательно, отдельный настоящий **30-секундный idle до speech onset ещё не реализован** в живом адаптере. `r5/policy/policy.go` реализует правильную модель и проверяет её, но её нельзя просто подключить к потоку, который не сообщает надёжный onset; это снова породило бы фиктивную границу. Порог `270` или 3-frame streak **не возвращать**.
 
-## 5. Порядок приёмки
+## 5. Исправление от 11.12: диагностика не может отменять успешный Go
+
+**Найденные дефекты и конкретные правки:**
+
+- Старый `stage-r5-from-termux.sh` скачивал controller из `f3ad73e...`, но требовал blob `70dfa770...` другого, уже исправленного файла. До SSH получался собственный `controller_source_mismatch`. Пин заменён на **реально совпадающие** commit `09d28242cffd006f961b3ebb40cd85c17851a151`, blob `977116e92734fbefc01c5ee5d741a51ba0ff5823`. Проверку целостности **не отключали**.
+- Старый controller после `Go exit=0` вызывал `die R5_HARD_MISSING_COMPLETED_TURNS` при отсутствии строки `JACOB_DIALOGUE_TURNS_COMPLETED=N` в журнале. Теперь `report_completed_turns` **только сообщает** `JACOB_R5_THREE_TURN_ACCEPTANCE=unconfirmed`, `not_reached` либо `pass`. Отсутствие лога и ошибка `sed` сами по себе не делают успешный Go неуспешным.
+- **Исходные ошибки сохранены:** при `Go exit=7` получаем `JACOB_CONVERSATION_ERROR=R5_GO_EXIT_NONZERO_actual_7`; `JACOB_V2_RESTORE=NOT_CONFIRMED` остаётся отдельной реальной ошибкой, а `RESTORE=confirmed` отдельно виден даже при пропавшем логе.
+
+**Реальные стендовые подтверждения:** [24 host-теста контроллера и диагностики](https://github.com/indila334-lab/jacob-mini2/actions/runs/48762500574) и [15 тестов установщика с реальным HTTP-скачиванием именно закреплённых controller, guardian и ELF](https://github.com/indila334-lab/jacob-mini2/actions/runs/48762576721). Все прошли, **Mini2 не меняли**. Подробное правило внесено в [🩵 Бирюзовый реестр](../docs/TURQUOISE_BOUNDARIES.md).
+
+**Актуальная установка только stage-only** (не использовать предыдущую ссылку на старый installer):
+
+```bash
+f="$HOME/jacob-r5-stage.sh"
+curl -fLsS --retry 2 --max-time 60 "https://raw.githubusercontent.com/indila334-lab/jacob-mini2/dfe5f367a81527911a01f4045752bdcca718486b/r5/stage-r5-from-termux.sh" -o "$f"
+test "$(git hash-object "$f")" = "258ae8aca094936941ab8438252cfc30069e3e7e"
+bash -n "$f" && bash "$f" --stage-only
+```
+
+Эта команда готовит файлы R5 **без запуска голоса**, после неё необходимо отдельно подтвердить установку по выводу Termux, не объявлять успех заранее.
+
+## 6. Порядок приёмки
 
 1. **Только чтение / сравнение**: актуальный baseline R4diag и stock `--verify`, точные SHA трёх уже доказанных ELF и независимый SHA плеера.
 2. Stage-only нового R5. Результат `R5_STAGE_READY_SEPARATE_LIVE=yes` + `R5_STAGE_NO_VOICE_RUN=yes`. Ничего ещё не звучит.
 3. Только по отдельному действию владельца `--three-live-turns`; вопросы 2 и 3 приглашать **после** своего `JACOB_FOLLOWUP_LISTENING_READY`, не по старому READY первого хода.
-4. Принимать реальный результат только если `JACOB_DIALOGUE_TURNS_COMPLETED=3`, три STT и TTS, `JACOB_R5_THREE_TURN_ACCEPTANCE=pass`, `JACOB_V2_RESTORE=confirmed`. Технический marker не доказывает правильность текстового распознавания без прослушивания человеком.
+4. Подтверждение **трёх** физических ответов требует маркера `JACOB_DIALOGUE_TURNS_COMPLETED=3` и услышанных владельцем ответов. Но отсутствие маркера **не делает уже успешный Go неуспешным**: это `JACOB_R5_THREE_TURN_ACCEPTANCE=unconfirmed`. Отдельно проверяются `Go exit` и `JACOB_V2_RESTORE=confirmed`; текстовый marker не доказывает правильность распознавания без прослушивания человеком.
 5. Отдельная задача R5-idle: проверить onset при тихой речи и ровно 30s после настоящего ALSA drain, а затем 16-ходовую физическую сессию. Изменять только один компонент за раз.
 
 **Статус на сегодня: PASS означает CI, не физический R5.** Если при staging обнаружится несоответствие источника, выводить `actual/expected`, выяснять причину; не обвинять GitHub/Termux/OpenAI, когда отказал наш собственный `if`.
