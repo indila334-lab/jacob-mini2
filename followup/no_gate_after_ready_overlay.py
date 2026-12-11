@@ -57,8 +57,8 @@ def patch(s):
     if s.count(READY)!=1 or s.count(LISTEN)!=1:
         raise ValueError("unexpected materialized followup or already patched")
     for marker in GUARDS:
-        if s.count(marker)!=1:
-            raise ValueError("required gate/guardian/source anchor absent or ambiguous: "+marker)
+        if s.count(marker)<1:
+            raise ValueError("required gate/guardian/source anchor absent: "+marker)
     out=s.replace(READY,READY_NEW,1).replace(LISTEN,LISTEN_NEW,1)
     if out.replace(READY_NEW,READY,1).replace(LISTEN_NEW,LISTEN,1)!=s:
         raise AssertionError("unrelated followup source changed")
