@@ -217,6 +217,7 @@ func autoTurnCoreEventsMode(ctx context.Context,s *leonXSession,read autoPCMRead
  samples:=0
  var recognized, firstSentence string
  sentenceCount:=0
+ unexpectedEventLogged:=false
  // A dedicated read goroutine keeps the main loop responsive to sender errors.
  type event struct{k websocket.MessageType;b []byte;e error;received time.Time}
  events:=make(chan event,1)
@@ -281,6 +282,17 @@ func autoTurnCoreEventsMode(ctx context.Context,s *leonXSession,read autoPCMRead
    }
    var m leonXMessage
    if json.Unmarshal(ev.b,&m)!=nil{return errors.New("event")}
+   if !unexpectedEventLogged && m.Type!="stt" && m.Type!="tts" &&
+    m.Type!="alert" && m.Type!="goodbye" {
+    // Whitelist only protocol event categories; never log untrusted JSON
+    // values, recognized text, tool arguments, or full server messages.
+    category:="other"
+    switch m.Type{
+    case "error","system","mcp","listen","hello","llm":category=m.Type
+    }
+    mark("BACKEND_UNEXPECTED_EVENT_KIND="+category)
+    unexpectedEventLogged=true
+   }
    if m.Type=="alert"||m.Type=="goodbye"{
     endErr:=autoServerEnd(m.Type,heard,tts,samples)
     halt()
