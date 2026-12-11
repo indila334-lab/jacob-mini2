@@ -1,0 +1,51 @@
+name: Build R4diag six-lane Mini2 raw ALSA versus VQE diagnostic
+on:
+  push:
+    paths:
+      - "followup/rawdiag_overlay.py"
+      - "followup/channel_diag_overlay.py"
+      - "followup/build-followup-capture.sh"
+      - ".github/workflows/build-r4diag-channel-probe.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Confirm pinned source and non-recording overlay syntax
+        run: |
+          set -euo pipefail
+          python3 -m py_compile followup/rawdiag_overlay.py followup/channel_diag_overlay.py
+          bash -n followup/build-followup-capture.sh
+          test "$(git hash-object followup/jacob_followup_capture.rs)" = "0725a247926eadbdba7d9253553fef09ef7fcd92"
+          echo R4_CHANNEL_LEVEL_SOURCE_AND_OVERLAY_SYNTAX_PASS
+      - name: Install pinned ARMv7hf build tools
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.99.1 --profile minimal --target armv7-unknown-linux-gnueabihf
+          rustup override set 1.99.1
+          cargo install cargo-zigbuild --version 0.24.0 --locked
+          python3 -m venv "$RUNNER_TEMP/jacob-zig"
+          "$RUNNER_TEMP/jacob-zig/bin/pip" install ziglang==0.14.1
+          zig_path=$("$RUNNER_TEMP/jacob-zig/bin/python" -c 'import pathlib, ziglang; print(pathlib.Path(ziglang.__file__).parent / "zig")')
+          test "$("$zig_path" version)" = 0.14.1
+          echo "CARGO_ZIGBUILD_ZIG_PATH=$zig_path" >> "$GITHUB_ENV"
+          echo "CARGO_ZIGBUILD_PYTHON_PATH=/nonexistent/python3" >> "$GITHUB_ENV"
+      - name: Apply exact-pin R4 diagnostic overlay and run Rust tests and ARM build
+        run: |
+          set -euo pipefail
+          JACOB_R4_RAW_LEVEL_DIAG=1 JACOB_R4_CHANNEL_LEVEL_DIAG=1 bash followup/build-followup-capture.sh "$RUNNER_TEMP/r4channels"
+          ( cd "$RUNNER_TEMP/r4channels" && sha256sum -c SHA256SUMS )
+          mkdir -p r4channels-build
+          cp "$RUNNER_TEMP/r4channels/"{jacob_followup_capture,SHA256SUMS,LICENSE,corresponding-source.tar.gz} r4channels-build/
+          sha256sum r4channels-build/jacob_followup_capture
+          echo R4_6_CHANNEL_ALSA_AND_VQE_ARMHF_BUILD_VERIFIED
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jacob-r4diag-6-channel-alsa-levels-armhf
+          path: r4channels-build/
+          retention-days: 7
+          if-no-files-found: error
