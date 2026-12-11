@@ -102,3 +102,56 @@ A parallel analysis by Dot compared an older **historically successful** Go sour
 **Important clarification to avoid historical mixing:** The latest **real** successful first answer at 00:15 was *not* on old Go. Its log contains `JACOB_DIALOGUE_SOURCE_RELEASE_TRIGGER_INPUT_END`, which is only emitted by the newer early-release implementation. The later failed first answer at 00:29 also emitted **the same** `SOURCE_RELEASE_TRIGGER_INPUT_END` and confirmed release ACK. The current Go diagnostic ELF `87ffd8d...` was physically pinned in both. Consequently these **two closest real A/B trials do not differ by Go's source-release policy at all**. Rolling back early release would reintroduce a previously observed overflow hazard while failing to explain why identical Go sometimes received STT and sometimes EOF. A historical old-Go A/B remains useful for isolation only behind explicit revert safeguards and should not be mistaken for an already proven fix.
 
 **Best joint next measurement, distinct responsibilities:** (a) numeric only from Go's existing manual connection: count successfully written 60ms Opus packets and bytes, timings from `listen.stop` to first inbound server event or EOF, last safely categorized event type and WebSocket close status (without speech, token, or payloads); (b) **independent** first-turn Rust mic input from four physical PDM ALSA lanes vs VQE post-wake during the 1–2s pause and spoken question. Without (b), (a) may only prove successful transmission of 120 nearly silent Opus packets. A mock backend may show lifecycle correctness but cannot authenticate user speech or the actual cloud server's cause for EOF. Existing second-turn channel probe runs only *after* first TTS fully drains, so failed first turns cannot produce it. No device change in this note.
+
+## Physical 08:48–08:50 UTC trial, first succeeded AGAIN, second all channels near-silent (2026-12-11)
+
+Owner ran a new physical R4diag trial after a guarded archival step; **original numeric Go SHA `87ffd8...` and original six-channel second capture `8b15155...` remain unchanged**, i.e., no new first-turn patch was installed for this live trial. Report from user supplied full Termux log:
+
+```text
+JACOB_DIALOGUE_TURN=1
+JACOB_STREAM_WAKE
+JACOB_DIALOGUE_HELLO_MS=3208
+JACOB_DIALOGUE_INPUT_END_FALLBACK
+JACOB_DIALOGUE_INPUT_NUMERIC_FRAMES=120 INPUT_NUMERIC_MEAN=2 INPUT_NUMERIC_PEAK=25 INPUT_NUMERIC_NONZERO=29 INPUT_NUMERIC_ABOVE50=0 INPUT_NUMERIC_ABOVE200=0 INPUT_NUMERIC_ABOVE450=0 INPUT_NUMERIC_VOICED=0
+JACOB_DIALOGUE_INPUT_STOP_SENT
+JACOB_DIALOGUE_SOURCE_RELEASE_DURATION_MS=14
+JACOB_DIALOGUE_SOURCE_RELEASE_ACK
+JACOB_DIALOGUE_STT_MS=7687
+JACOB_DIALOGUE_TTS_START_MS=7700
+JACOB_DIALOGUE_FIRST_AUDIO_MS=14775
+JACOB_DIALOGUE_TTS_STOP_MS=26087
+JACOB_DIALOGUE_REPLY_PCM_MS=11400
+JACOB_DIALOGUE_TURN_PLAYBACK_DRAINED=1
+JACOB_DIALOGUE_TURN=2
+JACOB_FOLLOWUP_ARMED
+JACOB_FOLLOWUP_READY_AFTER_MS=533
+JACOB_FOLLOWUP_LISTENING_READY
+JACOB_FOLLOWUP_DIAG_LISTENING_EVENTS=920
+JACOB_FOLLOWUP_RAW_CAL_MEAN=776
+JACOB_FOLLOWUP_RAW_LISTEN_MEAN=5
+JACOB_FOLLOWUP_VQE_LISTEN_MEAN=1
+JACOB_FOLLOWUP_GATE_ABOVE_THRESHOLD=0
+JACOB_FOLLOWUP_ALSA_CH0_LISTEN_MEAN=5
+JACOB_FOLLOWUP_ALSA_CH0_LISTEN_PEAK=114
+JACOB_FOLLOWUP_ALSA_CH0_FRAMES_ABOVE100=0
+JACOB_FOLLOWUP_ALSA_CH1_LISTEN_MEAN=4
+JACOB_FOLLOWUP_ALSA_CH1_LISTEN_PEAK=101
+JACOB_FOLLOWUP_ALSA_CH1_FRAMES_ABOVE100=0
+JACOB_FOLLOWUP_ALSA_CH2_LISTEN_MEAN=5
+JACOB_FOLLOWUP_ALSA_CH2_LISTEN_PEAK=104
+JACOB_FOLLOWUP_ALSA_CH2_FRAMES_ABOVE100=0
+JACOB_FOLLOWUP_ALSA_CH3_LISTEN_MEAN=5
+JACOB_FOLLOWUP_ALSA_CH3_LISTEN_PEAK=107
+JACOB_FOLLOWUP_ALSA_CH3_FRAMES_ABOVE100=0
+JACOB_FOLLOWUP_ALSA_CH4_LISTEN_MEAN=0
+JACOB_FOLLOWUP_ALSA_CH5_LISTEN_MEAN=0
+JACOB_FOLLOWUP_ALSA_LISTEN_EVENTS=920
+JACOB_DIALOGUE_TURNS_COMPLETED=1
+JACOB_V2_RESTORE=confirmed
+```
+
+Owner **heard a full first reply** (roughly 15 s until first PCM from start of first Go turn, 11.4 s decoded PCM reply). Second question she spoke and Jacob did not answer. Four mic lanes had nearly identical mean=4–5 across 920 32ms frames and **zero** frames whose full-frame mean reached 100; speaker reference lanes 4 and 5 zero are uninformative without playback. The threshold gate never triggered, so second PCM was NOT offered to XiaoZhi. Interpretation: not a single defective mic lane; likely common ALSA input state/routing/gain/overlap after first reply. Caution: per-frame mean and peak are not sample-peak and do not alone prove speech was absent; during first Go turn we also see tiny post-VQE mean 2/peak25 *despite successful STT*. The previous 00:29 EOF occurred with unchanged first Go/first Rust stack: variable first response and systematically weak second signal are separate problems.
+
+**Actual new build (not yet installed in physical device):** `firstturn/jacob_stream_capture.rs` was imported at exact verified Git blob `dbded244e8574c4a33c89182af517d8a10f343c6` from the old **read-only** laboratory into the public repo; source-only `firstturn/firstturn_levels_overlay.py` adds per-lane raw ALSA and post-VQE numeric aggregation before wake, first 32 frames after wake, and remaining after-wake frames. 11 Rust tests and ARMv7hf ABI passed in [48747861210](https://github.com/indila334-lab/jacob-mini2/actions/runs/48747861210), exact ARM ELF SHA256 `b66d670740ef6d252c870902b599babab2630058b1365b80385b6c223fb9b57c`, prerelease [v2-firstmic-sixlanes-diag-20261211](https://github.com/indila334-lab/jacob-mini2/releases/tag/v2-firstmic-sixlanes-diag-20261211). The separate stage-only installer `r4diag/install_firstmic_sixlane_from_termux.sh` (Git blob `1932fbbfaa3acc621b937ef97ac1277238ed5461`) passed **14/14** host-only safeguards [48748653375](https://github.com/indila334-lab/jacob-mini2/actions/runs/48748653375). It checks prior successful rollback, active Go `87ffd8...`, followup `8b15155...`, original R4 Rust and stock, rotates ONLY first binary and one controller SHA, backs up originals, archives last trial, then verifies phone. No cloud protocol, Go, threshold, followup or stock changes. It has NOT yet been physically staged. Recommended next controlled experiment: **stage only this first Rust mic diagnostic, leave Go unchanged**, one independent `--live` after staged verification, then compare first PREWAKE/POST0_1S/POSTAFTER1S lane levels to second LISTEN per-lane levels. Stage-and-live are separate owner actions.
+
+**Additional Go audit assembled, but do not deploy alongside first source:** `connector/auto-connector.go` adds successful Opus packet count/byte sum and time/type of first server event/EOF after stop; mock backend EOF/no-STT, payload redaction and old source ACK tests passed [48748130598](https://github.com/indila334-lab/jacob-mini2/actions/runs/48748130598) and ARM Go SHA256 `2012688d2d1983940d9c7db271d80efcd5e3cfcc0eb740cbcda85c359bafccf8` released as [v2-dialogue-connector-transport-audit-20261211](https://github.com/indila334-lab/jacob-mini2/releases/tag/v2-dialogue-connector-transport-audit-20261211). Keep on shelf to isolate cloud EOF in a later, separate test; installing both binaries before a single run would confound source of behavior change.
