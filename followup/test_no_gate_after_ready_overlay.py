@@ -35,6 +35,8 @@ class NoVolumeGateTest(unittest.TestCase):
   self.assertNotIn(">= threshold",branch)
   self.assertNotIn("loud_streak",branch)
   self.assertIn("JACOB_FOLLOWUP_NO_LOCAL_VOLUME_GATE",branch)
+  # This new activation deliberately inherits the old speech 22s deadline.
+  self.assertEqual(patch.count("Duration::from_secs(22)"),pinned.count("Duration::from_secs(22)")+1)
  def test_ready_still_after_16_captured_frames(self):
   self.assertIn("if calibrated_events == 16",patch)
   self.assertIn("JACOB_FOLLOWUP_LISTENING_READY",patch)
@@ -47,7 +49,7 @@ class NoVolumeGateTest(unittest.TestCase):
    self.assertEqual(pinned.count(m),patch.count(m))
  def test_source_release_ack_and_budgets_unchanged(self):
   for m in ["JACOB_SOURCE_RELEASED_V1","Duration::from_secs(60)",
-            "Duration::from_secs(45)","Duration::from_secs(22)",
+            "Duration::from_secs(45)",
             "JACOB_FOLLOWUP_WAKE_RECOVERY","write_until_stop("]:
    self.assertEqual(pinned.count(m),patch.count(m))
  def test_no_new_network_or_system_controls(self):
