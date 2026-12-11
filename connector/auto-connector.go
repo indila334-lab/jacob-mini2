@@ -35,7 +35,19 @@ const autoAckQuietFrames=18
 const autoAckMinVoicedFrames=6
 const autoAckAbsGate=450
 
-type autoAckSpeechEnd struct {frames,voiced,quiet int}
+type autoAckSpeechEnd struct {
+ frames,voiced,quiet int
+ // Aggregate numeric-only diagnostics. Never keep PCM or speech text.
+ // Envelope is mean absolute 16kHz S16LE input per 60ms Opus frame.
+ envelopeSum,envelopePeak int64
+ above50,above200,above450,nonzero int
+}
+func (d *autoAckSpeechEnd) numericSummary()string{
+ var mean int64
+ if d.frames>0{mean=d.envelopeSum/int64(d.frames)}
+ return fmt.Sprintf("INPUT_NUMERIC_FRAMES=%d INPUT_NUMERIC_MEAN=%d INPUT_NUMERIC_PEAK=%d INPUT_NUMERIC_NONZERO=%d INPUT_NUMERIC_ABOVE50=%d INPUT_NUMERIC_ABOVE200=%d INPUT_NUMERIC_ABOVE450=%d INPUT_NUMERIC_VOICED=%d",
+  d.frames,mean,d.envelopePeak,d.nonzero,d.above50,d.above200,d.above450,d.voiced)
+}
 // Deliberately conservative amplitude gate for an *experimental* single-turn
 // optimizer. No PCM or transcript is retained. The silent fallback preserves
 // the existing proven fixed-window behavior if the microphone level is low.
@@ -43,7 +55,15 @@ func (d *autoAckSpeechEnd) accept(pcm []int16)(bool,string){
  d.frames++
  var sum int64
  for _,v:=range pcm{n:=int64(v);if n<0{n=-n};sum+=n}
- loud:=len(pcm)>0&&sum/int64(len(pcm))>=autoAckAbsGate
+ var level int64
+ if len(pcm)>0{level=sum/int64(len(pcm))}
+ d.envelopeSum+=level
+ if level>d.envelopePeak{d.envelopePeak=level}
+ if level>0{d.nonzero++}
+ if level>=50{d.above50++}
+ if level>=200{d.above200++}
+ if level>=autoAckAbsGate{d.above450++}
+ loud:=len(pcm)>0&&level>=autoAckAbsGate
  if loud{d.voiced++;d.quiet=0}else if d.voiced>=autoAckMinVoicedFrames{d.quiet++}
  if d.frames>=autoAckMinFrames&&d.voiced>=autoAckMinVoicedFrames&&d.quiet>=autoAckQuietFrames{return true,"silence"}
  if d.frames>=autoAckInputMax&&d.voiced<autoAckMinVoicedFrames{return true,"fallback"}
@@ -179,11 +199,16 @@ func autoTurnCoreEventsMode(ctx context.Context,s *leonXSession,read autoPCMRead
    if explicitEnd{
     if done,reason:=detector.accept(pcm);done{
      mark("INPUT_END_"+strings.ToUpper(reason))
+     mark(detector.numericSummary())
      errs<-endInput();return
     }
    }
-   if e==io.ErrUnexpectedEOF{errs<-endInput();return}
+   if e==io.ErrUnexpectedEOF{
+    if explicitEnd{mark(detector.numericSummary())}
+    errs<-endInput();return
+   }
   }
+  if explicitEnd{mark(detector.numericSummary())}
   errs<-endInput() // explicitly finish the bounded manual one-turn input
  }()
  dec,e:=opus.NewDecoderWithOutput(48000,1);if e!=nil{return e}
@@ -222,7 +247,14 @@ func autoTurnCoreEventsMode(ctx context.Context,s *leonXSession,read autoPCMRead
   case e:=<-errs:
    if e!=nil{return e};errs=nil
   case ev:=<-events:
-   if ev.e!=nil{return ev.e}
+   if ev.e!=nil{
+    // Do not collapse a network EOF into "no speech". A close without STT
+    // can mean many things; report only event presence and numeric close code.
+    if !heard&&!tts {
+     mark(fmt.Sprintf("BACKEND_CLOSED_BEFORE_STT_CLOSE_CODE=%d",websocket.CloseStatus(ev.e)))
+    }
+    return ev.e
+   }
    if !allowed(){return errors.New("muted")}
    if ev.k==websocket.MessageBinary{
     if !tts||len(ev.b)==0||len(ev.b)>1275{return errors.New("unexpected audio")}
