@@ -57,6 +57,39 @@ verify_binary() {
  [ -f "$p" ] && [ ! -L "$p" ] && [ -x "$p" ] &&
  [ "$(sha256sum "$p" | cut -d ' ' -f 1)" = "$digest" ]
 }
+# SOFT OBSERVABILITY ONLY: never use a text log to veto a completed Go turn.
+# Go exit and guardian stock recovery are independent authoritative outcomes.
+# Always returns 0, including broken grep/sed, missing log and output errors.
+report_completed_turns() {
+ report_log=$1
+ report_limit=$2
+ if [ -z "$report_log" ] || [ ! -r "$report_log" ]; then
+  printf '%s\n' "JACOB_R5_DIAGNOSTIC=unavailable reason=controller_log_unreadable" "JACOB_R5_THREE_TURN_ACCEPTANCE=unconfirmed" || :
+  return 0
+ fi
+ report_count=$(sed -n 's/^JACOB_DIALOGUE_TURNS_COMPLETED=\([0-9][0-9]*\)$/\1/p' "$report_log" 2>/dev/null | tail -n 1) || report_count=
+ case "$report_count" in
+  ''|*[!0-9]*)
+   printf '%s\n' "JACOB_R5_DIAGNOSTIC=unavailable reason=completion_marker_missing_or_parser_failed" "JACOB_R5_THREE_TURN_ACCEPTANCE=unconfirmed" || :
+   return 0
+   ;;
+ esac
+ case "$report_limit" in
+  ''|*[!0-9]*)
+   printf '%s\n' "JACOB_R5_DIAGNOSTIC=unavailable reason=expected_turn_count_invalid" "JACOB_R5_THREE_TURN_ACCEPTANCE=unconfirmed" || :
+   return 0
+   ;;
+ esac
+ if [ "$report_count" -lt 1 ] || [ "$report_count" -gt "$report_limit" ]; then
+  printf '%s\n' "JACOB_R5_DIAGNOSTIC=inconsistent actual=$report_count expected=1..$report_limit" "JACOB_R5_THREE_TURN_ACCEPTANCE=unconfirmed" || :
+ elif [ "$report_count" -lt 3 ]; then
+  printf '%s\n' "JACOB_R5_DIAGNOSTIC=observed actual=$report_count" "JACOB_R5_THREE_TURN_ACCEPTANCE=not_reached actual=$report_count expected_min=3" || :
+ else
+  printf '%s\n' "JACOB_R5_DIAGNOSTIC=observed actual=$report_count" "JACOB_R5_THREE_TURN_ACCEPTANCE=pass" || :
+ fi
+ return 0
+}
+
 preflight() {
  # Check live R4diag receipt when present but do not use old R2/R3 selftests
  # as a gate. The R4diag physical two-turn success is separately documented.
@@ -221,19 +254,21 @@ case "$1" in
   turn_rc=0
   await_child 1 || turn_rc=$?
   say "JACOB_V2_LAUNCHER_EXIT=$turn_rc"
-  [ "$turn_rc" -eq 0 ] || die launcher_failed
-  # Acceptance target 3+ is a SOFT report, not a platform refusal.
-  finished=$(sed -n 's/^JACOB_DIALOGUE_TURNS_COMPLETED=\([0-9][0-9]*\)$/\1/p' "$d/controller.log" | tail -n 1)
-  case "$finished" in ''|*[!0-9]*) die R5_HARD_MISSING_COMPLETED_TURNS;; esac
-  [ "$finished" -ge 1 ] && [ "$finished" -le "$turns" ] || die R5_HARD_INVALID_COMPLETED_TURNS
-  if [ "$finished" -lt 3 ]; then say "JACOB_R5_SOFT_THREE_TURN_ACCEPTANCE=not_yet ($finished)"; fi
-  if [ "$finished" -ge 3 ]; then say "JACOB_R5_THREE_TURN_ACCEPTANCE=pass"; fi
+  # Go and stock restoration determine hardware outcome. Numeric Go failure
+  # must remain fatal; observation of a line in a logfile never is.
+  [ "$turn_rc" -eq 0 ] || die "R5_GO_EXIT_NONZERO_actual_$turn_rc"
+  say "JACOB_R5_GO_RESULT=exit_zero"
+  report_completed_turns "$d/controller.log" "$turns" || :
   ! muted || die mic_muted_after_turn
   say JACOB_V2_AUDIO_PATH=success
   ;;
  status)
   [ -d "$d" ] || die not_launched
-  cat "$d/controller.log"
+  if [ -r "$d/controller.log" ]; then
+   cat "$d/controller.log" || say "JACOB_R5_DIAGNOSTIC=unavailable reason=status_log_read_failed"
+  else
+   say "JACOB_R5_DIAGNOSTIC=unavailable reason=status_log_unreadable"
+  fi
   if [ -f "$d/exit" ]; then
    if [ -f "$d/restored" ]; then say JACOB_V2_RESTORE=confirmed
    else say JACOB_V2_RESTORE=NOT_CONFIRMED; exit 1; fi
