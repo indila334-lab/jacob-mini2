@@ -16,6 +16,7 @@ type fake struct{
  failRelease bool
  failDrain bool
  failClose bool
+ idleAt int
  phase time.Time
  secondDeadline time.Time
  secondReadyOffset time.Duration
@@ -26,7 +27,7 @@ type fakeCap struct{
 }
 func(c *fakeCap)AwaitOnset(ctx context.Context)(bool,error){
  c.f.trace=append(c.f.trace,fmt.Sprintf("onset%d",c.n))
- if c.n==4{<-ctx.Done();return false,ctx.Err()}
+ if c.f.idleAt>0 && c.n==c.f.idleAt{<-ctx.Done();return false,ctx.Err()}
  return true,nil
 }
 func(c *fakeCap)ReleaseWithAck(ctx context.Context)error{
@@ -114,7 +115,7 @@ func TestR5ThirtySecondsIsOnsetDeadlineNotFullQuestion(t *testing.T){
  if e!=nil||n!=2{t.Fatal(n,e)}
 }
 func TestR5SilenceClosesSessionAndDoesNotCountAsTurn(t *testing.T){
- f:=&fake{}
+ f:=&fake{idleAt:4}
  n,e:=run(context.Background(),openFake(f),6,200*time.Millisecond,2*time.Millisecond,time.Now)
  // fake's 4th capture follows 3 completed turns; wait will time out.
  if e!=nil||n!=3||f.closes!=1{t.Fatalf("n=%d error=%v closes=%d",n,e,f.closes)}
