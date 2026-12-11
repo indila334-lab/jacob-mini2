@@ -74,11 +74,12 @@ class NumericFirstInputStage(unittest.TestCase):
    self.assertNotIn(token,stage)
  def test_still_guard_one_client_and_trusted_syntax(self):
   for token in ('[ ! -e "$trial/client.json" ]',
-   'sh -n "$ctl"','sh -n "$guard"','sh -n "$tmp/patched.sh"'):
+   'sh -n "$ctl"',"sh -n '$guard'",'sh -n "$tmp/patched.sh"'):
    self.assertIn(token,stage)
  def test_only_13_host_contracts(self):
   self.assertEqual(stage.count("REMOTE_COMMIT"),2)
-  self.assertEqual(stage.count("REMOTE_ROLLBACK"),2)
+  self.assertEqual(stage.count("<<\'REMOTE_ROLLBACK\'"),1)
+  self.assertEqual(stage.count("\nREMOTE_ROLLBACK\n"),1)
 
 if __name__=="__main__":
  unittest.main()
