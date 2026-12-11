@@ -67,9 +67,14 @@ class R5Isolation(unittest.TestCase):
   self.assertIn('r5TurnCount(raw string)',native)
   self.assertIn('return 0,fmt.Errorf("R5_SOFT_MAX_TURNS_INVALID',native)
  def test_weak_three_turn_result_is_warning_not_device_block(self):
-  self.assertIn('JACOB_R5_SOFT_THREE_TURN_ACCEPTANCE=not_yet',s)
+  self.assertIn('JACOB_R5_THREE_TURN_ACCEPTANCE=not_reached',s)
   self.assertIn('JACOB_R5_THREE_TURN_ACCEPTANCE=pass',s)
-  self.assertNotIn('die three_turns',s)
+  self.assertIn('JACOB_R5_THREE_TURN_ACCEPTANCE=unconfirmed',s)
+  self.assertIn('JACOB_R5_GO_RESULT=exit_zero',s)
+  self.assertNotIn('R5_HARD_MISSING_COMPLETED_TURNS',s)
+  self.assertNotIn('R5_HARD_INVALID_COMPLETED_TURNS',s)
+  self.assertIn('R5_GO_EXIT_NONZERO_actual_',s)
+  self.assertIn('report_completed_turns "$d/controller.log" "$turns" || :',s)
  def test_guard_stock_and_owner_cleanup_required(self):
   for m in ['stock_up()','stock_down()','stock_config()','restore()',
     'trap restore EXIT','identity "$1"','JACOB_V2_RESTORE=stock_processes_and_config_verified',
