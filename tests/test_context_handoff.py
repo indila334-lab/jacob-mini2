@@ -45,7 +45,7 @@ class ContextHandoffTests(unittest.TestCase):
     def test_start_links_and_single_live_source(self):
         for p in ("CURRENT_STATE.md", "ACTIVITY_TIMELINE.md", "TURQUOISE_BOUNDARIES.md"):
             self.assertIn(p, self.start)
-        self.assertIn("единственный", self.start.lower())
+        self.assertIn("один действующий статус", self.start.lower())
         self.assertIn("не гарантирует", self.start.lower())
 
     def test_readme_and_agents_point_to_same_entry(self):
