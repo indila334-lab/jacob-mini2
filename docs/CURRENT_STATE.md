@@ -1,5 +1,10 @@
 # CURRENT STATE — красная Яндекс Станция Мини 2 / Джейкоб
 
+## СЕЙЧАС G1.4 — 13.12.2026 ~03:27 МСК
+- **G1.3 ЗАКРЫТ read-only Termux audit (ровно 2 phone dirs, allowlist):** `jacob-r4diag` содержит runner `r4diag-phone.sh` SHA `f3c4e4...`, два baseline scripts `f49b647...` и `4602ded...`; `jacob-ready-r4` содержит **OLD R4** followup `4a5e402...` 669604 B, Go `22f826af...` 7536800 B, controller `f12ff76...` 9553 B. **Это legacy R4, не успешная двухходовая R4diag 11.12** (последняя использовала NoGate followup `76244322...`, Go `87ffd8d...`, first Rust `b66d670...`). Полный SHA и байты [здесь](RELEASE_G1_INVENTORY_2026-12-13.md); не путать каталог `jacob-r4diag` с физическим ELF набором.
+- **G1.4 NEXT:** локальный read-only allowlisted поиск имён voice ELF по остальным `$HOME` папкам Termux глубиной до 4 с SHA только для найденных кандидатов; никаких `client.json`, ключей, `.env` и чтения содержимого сценариев. Параллельно известно, что публичный R4diag installer скачивал pinned followup NoGate из GitHub release, поэтому отсутcтвие exact ELF на телефоне НЕ потеря исходников. Не записывать в Mini2.
+---
+
 ## СЕЙЧАС G1.3 — 13.12.2026 ~03:25 МСК
 - **G1.2 ПОДТВЕРЖДЁН Termux local SHA:** каталог `$HOME/jacob-ready-v2` содержит четыре R3 компонента с эталонными SHA `56eb3279...` (first Rust), `f07d5134...` (Go), `937407f7...` (PCM), `dbb5b5be...` (launcher). Все **4/4 SHA совпали**, не значит что они физически установлены/исполняются на Mini2 после reboot.
 - **Два телефонных каталога R4 существуют:** `$HOME/jacob-r4diag` и `$HOME/jacob-ready-r4` отмечены PRESENT, но их точные бинарники/сценарии ещё не сверены.
