@@ -1,5 +1,10 @@
 # CURRENT STATE — красная Яндекс Станция Мини 2 / Джейкоб
 
+## СЕЙЧАС G2.3 — 13.12.2026 ~03:37 МСК
+- **ТРИ ОСНОВНЫХ БИНАРНИКА ФИЗИЧЕСКИ ВОССТАНОВЛЕНЫ НА ТЕЛЕФОН (owner Termux):** `$HOME/jacob-recovery-r4diag/jacob_stream_capture` SHA `b66d670740ef6d252c870902b599babab2630058b1365b80385b6c223fb9b57c`, `jacob_followup_capture` SHA `76244322abcada4d078c9afbad1f0cf154607c84f4fefb23c133c86fd322a7d6`, `jacob-auto-connector-arm` SHA `87ffd8d880b4c13b3b298ad4d518a362fc42b42def7ebe6ec5b858f82cae5c5a`. Owner output exact `G2_GO_VERIFIED_SHA256=87ffd8d...`, `G2_R4DIAG_GO_ONLY_OK` после предыдущего `G2_RUST_ONLY_OK`. SHA сверены скриптами скачивания. **НЕ на колонке, НЕ целый релиз, НЕ запущены**.
+- **G2.3 NEXT:** закончить документированный игрок PCM, точный controller `v2-dialogue-trial-r4diag.sh`, guardian, phone runner, полный manifest/ABI/size + fallback/rollback. Хронология двух репо [CHAT_GIT_DUAL_REPO_CROSSCHECK_2026-12-13.md](CHAT_GIT_DUAL_REPO_CROSSCHECK_2026-12-13.md). Снимать только факты, не путать проверенный R3 player с аппаратной pin финального R4diag.
+---
+
 ## СЕЙЧАС G2.2 — 13.12.2026 ~03:39 МСК
 - **G2 RUST REAL ON PHONE:** владелица выполнила `recovery/acquire_verified_r4diag_rust_to_phone.sh --fetch-to-phone` и получила `G2_VERIFIED=jacob_stream_capture` SHA `b66d670740ef6d252c870902b599babab2630058b1365b80385b6c223fb9b57c`, `G2_VERIFIED=jacob_followup_capture` SHA `76244322abcada4d078c9afbad1f0cf154607c84f4fefb23c133c86fd322a7d6`, `G2_RUST_ONLY_OK`. **2 exact ELF уже физически скачаны на телефон с SHA**. На Mini2 не копировались. Других частей успеха пока нет.
 - **Спорный commit `9487c3aaed99b670834906ef5fa56297df266eff` проверен В ОБОИХ GitHub repos:** находится **в публичном** `jacob-mini2`, private `leon-evolution-lab` для exact commit выдаёт `No commit found`. Public commit path **`r4diag/install_go_controller_pinned_from_termux.sh`** blob `9b7b19...`, хотя локально в старом чате обсуждалось имя `install_go_currentpin_20261211.sh`. Его Go `1cbebd6...`, НЕ финальный успешный `87ffd8d...`. **Не путать local name с Git path, не использовать старый Go.**
