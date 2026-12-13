@@ -1,6 +1,11 @@
 # G1 — инвентаризация поколений R2, R3, R4diag, R5
 **Начато:** 13 декабря 2026, 03:15 МСК. **Рабочий источник:** публичный `indila334-lab/jacob-mini2`. **Режим:** ещё НЕТ утверждённого install/reboot-safe release. Ни одна запись ниже не уполномочивает запускать эти версии на Mini 2.
 
+## G2.1 — начали сборку из exact публичных релизов (13.12.2026 ~03:30 МСК)
+- Создан **отдельный локальный телефонный** загрузчик [../recovery/acquire_verified_r4diag_rust_to_phone.sh](../recovery/acquire_verified_r4diag_rust_to_phone.sh) с явным `--fetch-to-phone`: скачивает **только** SHA-pinned Rust first `b66d670...` и followup NoGate `76244322...` из двух исходных релизов в `$HOME/jacob-recovery-r4diag`. Старые R2/R3/R4 папки не трогает. По уже существующему файлу сначала сверяет SHA, не перезаписывает неверные. Временные `.partial` файлы удаляет при ошибке; в git/чат не отправляет ключи, config, audio и токены. Не подключается к колонке, `--live` отсутствует, скачанные файлы **не исполняются**.
+- Добавлены [../tests/test_recovery_r4diag_acquire.py](../tests/test_recovery_r4diag_acquire.py) для offline синтаксиса shell, соответствия pins, отсутствия команды SSH и запрета небезопасной подмены. **GitHub write/read-back выполнен.** Не считать бинарники загруженными на телефон до получения `G2_RUST_ONLY_OK`; не считать полноценным релизом до exact Go `87ffd8d...`, player, controller, guardian, ABI и budget.
+- Замечание: публичный `r4diag/install_go_earlyrelease_from_termux.sh` содержит Go `1cbebd6...`, **не** `87ffd8d...` успешного физического R4diag. Его URL нельзя бездумно включать. Следующим нужно добыть **exact 87ffd8d..** (возможно оригинал `$HOME/jacob-r4diag/install_go_r4baseline_20261211.sh` использует другие источники, но он пока не читался). Сначала подтвердить SHA с доказательством, потом включать в G2 bundle.
+
 ## G1.4 — полный owner-output targeted `find $HOME -maxdepth 5` (13.12.2026 ~03:27 МСК)
 **READ-ONLY локальный Termux, пять разрешённых имён**, 11 найденных файлов (некоторые SHA повторяются); `G1_4_DONE`. Байты и SHA256 из вывода владельца:
 
