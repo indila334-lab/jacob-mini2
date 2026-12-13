@@ -1,0 +1,43 @@
+# G1 — инвентаризация поколений R2, R3, R4diag, R5
+**Начато:** 13 декабря 2026, 03:15 МСК. **Рабочий источник:** публичный `indila334-lab/jacob-mini2`. **Режим:** ещё НЕТ утверждённого install/reboot-safe release. Ни одна запись ниже не уполномочивает запускать эти версии на Mini 2.
+
+## Цель
+Рабочие компоненты Джейкоба должны исполняться **самой Mini 2 без подключённого телефона/ПК/Termalin** после нормального старта и, позднее, после штатного reboot. Резервные варианты на телефоне НЕ означают, что для обычного разговора понадобится телефон.
+
+## Уже подтверждённые факты
+- 13.12 ~03:02 МСК: резервная копия `/data/opt` через direct SSH в локальный защищённый Termux TAR: `BACKUP_OK`, `tar -tf` success, mode 0600, 80M, SHA256 recorded at [CURRENT_STATE.md](CURRENT_STATE.md). TAR не размещать в GitHub, не пересылать в чат, может содержать секреты. Не содержит `/dev/shm`.
+- Read-only Mini2: `/data/opt/leon-native-voice-stage` **53728 KiB**, `/data/opt/leon-native-voice-backup` **68 KiB**, `/data/opt/bin` **5044 KiB**, `/data/opt/leon-openssh-isolated` **15680 KiB**, `/data/opt/leon-termalin-agent` **7196 KiB**. `df -k`: **25664 KiB available** на соответствующем разделе. Эти цифры **не доказательство наличия рабочего R2/R3/R4diag** в каталогах.
+- После reboot `/dev/shm` очищена, испытательные `jacob-frontend.*` отсутствуют. Системная firmware 46 и root SSH сохранились.
+- На Termux `R2_PHONE_SCRIPT=PRESENT`, `R3_PHONE_SCRIPT=PRESENT`; `$HOME/jacob-ready-v2/jacob-auto-connector-arm` физически проверен SHA на **R3**; отдельный R2 ELF не подтверждён. Старый телефонный каталог `$HOME/jacob-archive-20261210` существует, **53M**, но содержит исторические ELF от 05.12, не доказанный набор R4diag.
+- 11.12 ~12:26 МСК: физическая R4diag два хода с `TURNS_COMPLETED=2` и `RESTORE=confirmed`. Точный состав всеобъемлющего релиза для последнего успешного теста **ещё не установлен**.
+- R5: разные ARM Go `early` и `ready`, R5 EOF после listen.stop до STT, не заменяет R4diag.
+
+## Строгая таблица pin SHA
+
+Однозначный машинный реестр: [../inventory/expected_binary_hashes.json](../inventory/expected_binary_hashes.json) и 5 автоматических тестов [../tests/test_expected_binary_hashes.py](../tests/test_expected_binary_hashes.py).
+
+**R2 (один ход):** Rust first capture `56eb3279d684bc96a8dab67cdbd59a45a18976bad3c27146c602c06f570439ad`; Go connector `02eb090b5f6997e7ed850fd284274cc153a7456e55856305dca4ecde2a0558f6`; player `937407f7d34aadfa35659d7a680fc625e5893b361659918becfe7b57b4a49bf2`; launcher `dbb5b5be27ac9ffde7f0d114b80e63f11e419c6fd2b920aa2c299e2da11681f9`. Источник: **прямое чтение** private `experiments/alice-mini2/jacob-independent/run-v2-explicit-stop-r2-from-termux.sh` на текущей default branch.
+
+**R3 (один ход):** те же Rust first capture, player и launcher, но Go connector `f07d51348b265719fb8941c4c06e43b1a6e1161d0d939356824fd771e7bad5a3`. Источник: private `.../run-v2-explicit-stop-r3-from-termux.sh`. **Важное исключение:** они используют одно и то же имя `jacob-auto-connector-arm` в телефонной папке. Физическое наличие R3 не означает наличие R2; для будущего release pin нужна независимая версионированная раскладка, и shared ELF только через SHA-проверку.
+
+**R4diag (физически 2 хода):** first Rust `b66d670740ef6d252c870902b599babab2630058b1365b80385b6c223fb9b57c`; followup Rust **без локального amplitude gate** `76244322abcada4d078c9afbad1f0cf154607c84f4fefb23c133c86fd322a7d6`; Go ARM `87ffd8d880b4c13b3b298ad4d518a362fc42b42def7ebe6ec5b858f82cae5c5a`. Источник: `docs/r4-followup-physical-raw-vqe-20261211.md`, `docs/TURQUOISE_BOUNDARIES.md`. **ПРОБЕЛ:** отсутствуют точно подтверждённые и физически доступные успех-time player/controller/guardian/phone-runner hashes для полного release manifest. Нельзя угадывать их по старому R4.
+
+**R5 (нестабильна):** early Go `59e9f83fcc77cafbe08aa34aa2709fe148e24a22812f621f375e668d7f2814dd`; later `ready` Go `8e0cd2527d0f9235b3fcc92f13132c9f4a957434f86f959e0fbb50ee73400716`. `r5/README.md`, `r5/binaries/20261211-ready/manifest.json`. Две сборки взаимозаменяемыми **не считать**, три последовательных реальных ответа не достигнуты.
+
+## Непосредственный следующий G1 замер (один, READ ONLY)
+
+Надо реально узнать, какие большие исполняемые файлы стоят в **постоянной** памяти Mini2 `/data/opt/leon-native-voice-stage` и `/data/opt/bin`, их размер и SHA256, чтобы сравнить с реестром выше. Вывод только путей и SHA исполняемых файлов; ни config, ни ключи, ни журналы не читаются и не печатаются. Для экономии вывода выводить только файлы >100 KiB без расширений секретных/конфигурационных файлов. Не запускать сами программы, не добавлять стороннего ПО на Mini2. В чат прислать только обезличенные `INVENTORY_* ` строки. Если `sha256sum` недоступен или у владельца SSH error, не предпринимать записи на устройство.
+
+После реального замера:
+1. Сверить каждую SHA с `inventory/expected_binary_hashes.json`, отделить MATCH / LEGACY / UNKNOWN. Одно имя ≠ один файл по содержимому.
+2. Независимо посмотреть на телефоне R2/R3 `jacob-ready-v2`, отдельные `r4diag` артефакты, release downloads, а затем R5; ничего не удалять.
+3. По фактически имеющимся ELF считать минимальные уникальные bytes + safety reserve на UBI, не ориентироваться на сумма `du` как на размер освобождаемого места.
+4. На хосте собрать release manifest SHA/size/ABI, пройти offline integrity gate `tools/verify_release_bundle.py`; до этого НЕТ device writes.
+5. Только после полной независимой проверки, места и recovery plan выбрать один runtime основной + отдельно возможность возврата к R3, без обязательного телефона. Автозапуск после reboot — отдельный испытанный этап, не часть G1.
+
+## Не путать
+- **Не путать** debug VoiceId stage размером 53 MiB с установленными R2–R5; по имени папки версия не определяется.
+- **Не путать** исторический услышанный ответ, существующий бинарник и принятый автономный релиз.
+- **Не путать** запас свободного места на телефоне с запасом flash Mini2.
+- **Не путать** резервную R3 на телефоне с потребностью в постоянно включённом телефоне.
+- **Не менять** штатные сервисы, OTA, SSH, Termalin, runtime файловую систему до завершения измерений.
