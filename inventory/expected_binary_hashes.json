@@ -1,0 +1,108 @@
+{
+  "schema": 1,
+  "scope": "historical source pins and physical receipts; inventory expectations, not a deployable release manifest",
+  "r2": {
+    "status": "historically_physical_one_turn",
+    "components": [
+      {
+        "name": "jacob_stream_capture",
+        "sha256": "56eb3279d684bc96a8dab67cdbd59a45a18976bad3c27146c602c06f570439ad",
+        "evidence": "private: experiments/alice-mini2/jacob-independent/run-v2-explicit-stop-r2-from-termux.sh"
+      },
+      {
+        "name": "jacob-auto-connector-arm",
+        "sha256": "02eb090b5f6997e7ed850fd284274cc153a7456e55856305dca4ecde2a0558f6",
+        "evidence": "private: experiments/alice-mini2/jacob-independent/run-v2-explicit-stop-r2-from-termux.sh"
+      },
+      {
+        "name": "pcm-output-armhf",
+        "sha256": "937407f7d34aadfa35659d7a680fc625e5893b361659918becfe7b57b4a49bf2",
+        "evidence": "private: experiments/alice-mini2/jacob-independent/run-v2-explicit-stop-r2-from-termux.sh"
+      },
+      {
+        "name": "launch-one-turn-armhf",
+        "sha256": "dbb5b5be27ac9ffde7f0d114b80e63f11e419c6fd2b920aa2c299e2da11681f9",
+        "evidence": "private: experiments/alice-mini2/jacob-independent/run-v2-explicit-stop-r2-from-termux.sh"
+      }
+    ]
+  },
+  "r3": {
+    "status": "historically_physical_one_turn; connector separately verified on phone on 2026-12-12",
+    "components": [
+      {
+        "name": "jacob_stream_capture",
+        "sha256": "56eb3279d684bc96a8dab67cdbd59a45a18976bad3c27146c602c06f570439ad",
+        "evidence": "private: experiments/alice-mini2/jacob-independent/run-v2-explicit-stop-r3-from-termux.sh"
+      },
+      {
+        "name": "jacob-auto-connector-arm",
+        "sha256": "f07d51348b265719fb8941c4c06e43b1a6e1161d0d939356824fd771e7bad5a3",
+        "evidence": "private: experiments/alice-mini2/jacob-independent/run-v2-explicit-stop-r3-from-termux.sh"
+      },
+      {
+        "name": "pcm-output-armhf",
+        "sha256": "937407f7d34aadfa35659d7a680fc625e5893b361659918becfe7b57b4a49bf2",
+        "evidence": "private: experiments/alice-mini2/jacob-independent/run-v2-explicit-stop-r3-from-termux.sh"
+      },
+      {
+        "name": "launch-one-turn-armhf",
+        "sha256": "dbb5b5be27ac9ffde7f0d114b80e63f11e419c6fd2b920aa2c299e2da11681f9",
+        "evidence": "private: experiments/alice-mini2/jacob-independent/run-v2-explicit-stop-r3-from-termux.sh"
+      }
+    ]
+  },
+  "r4diag": {
+    "status": "physically_two_turn_success_2026-12-11_09:26UTC; partial_verified_components_only",
+    "components": [
+      {
+        "name": "first capture Rust ARM",
+        "sha256": "b66d670740ef6d252c870902b599babab2630058b1365b80385b6c223fb9b57c",
+        "evidence": "public: docs/r4-followup-physical-raw-vqe-20261211.md"
+      },
+      {
+        "name": "followup capture Rust ARM (no local gate)",
+        "sha256": "76244322abcada4d078c9afbad1f0cf154607c84f4fefb23c133c86fd322a7d6",
+        "evidence": "public: docs/TURQUOISE_BOUNDARIES.md"
+      },
+      {
+        "name": "Go dialogue ARM",
+        "sha256": "87ffd8d880b4c13b3b298ad4d518a362fc42b42def7ebe6ec5b858f82cae5c5a",
+        "evidence": "public: docs/r4-followup-physical-raw-vqe-20261211.md"
+      }
+    ],
+    "unverified": [
+      "ALSA player exact success-time SHA256",
+      "controller script sha256",
+      "guardian sha256",
+      "full installed directory manifest",
+      "reboot autonomous startup"
+    ]
+  },
+  "r5": {
+    "status": "physically_partially_functional; EOF_failure; never replace r4diag baseline",
+    "components": [
+      {
+        "name": "Go ARM earlier R5",
+        "sha256": "59e9f83fcc77cafbe08aa34aa2709fe148e24a22812f621f375e668d7f2814dd",
+        "evidence": "public: r5/README.md"
+      },
+      {
+        "name": "Go ARM Ready variant 2026-12-11",
+        "sha256": "8e0cd2527d0f9235b3fcc92f13132c9f4a957434f86f959e0fbb50ee73400716",
+        "evidence": "public: r5/binaries/20261211-ready/manifest.json"
+      }
+    ],
+    "unverified": [
+      "3 reliable consecutive replies",
+      "complete restore release bundle",
+      "cause of server EOF"
+    ]
+  },
+  "rules": [
+    "Hash pins do not prove current physical presence.",
+    "R2 and R3 share three components, connector differs.",
+    "Never use basename to choose a release version.",
+    "Never publish config JSON, tokens, private keys or filesystem tarball.",
+    "Do not install or launch from this inventory-only data."
+  ]
+}
