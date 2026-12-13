@@ -1,5 +1,11 @@
 # CURRENT STATE — красная Яндекс Станция Мини 2 / Джейкоб
 
+## СЕЙЧАС G1.3 — 13.12.2026 ~03:25 МСК
+- **G1.2 ПОДТВЕРЖДЁН Termux local SHA:** каталог `$HOME/jacob-ready-v2` содержит четыре R3 компонента с эталонными SHA `56eb3279...` (first Rust), `f07d5134...` (Go), `937407f7...` (PCM), `dbb5b5be...` (launcher). Все **4/4 SHA совпали**, не значит что они физически установлены/исполняются на Mini2 после reboot.
+- **Два телефонных каталога R4 существуют:** `$HOME/jacob-r4diag` и `$HOME/jacob-ready-r4` отмечены PRESENT, но их точные бинарники/сценарии ещё не сверены.
+- **G1.3 NEXT:** один read-only локальный поиск только исполняемых voice ELF и `*r4*.sh` в этих двух каталогах с размером и SHA, **без чтения config / секретов и без SSH**. R4diag физический комплект не утверждён. Сверку с исходными сценарием/временем делать только после результата. Полные receipts см. [docs/RELEASE_G1_INVENTORY_2026-12-13.md](RELEASE_G1_INVENTORY_2026-12-13.md).
+---
+
 ## СЕЙЧАС G1.2 — 13.12.2026 ~03:22 МСК
 - **G1.1 владелец выполнил READ-ONLY scan:** `/data/opt/leon-native-voice-stage` + `/data/opt/bin` только `-type f -x` и >=100000 bytes; четыре файла: VoiceId legacy audit `27328672` SHA `dddd3ab732444be8b4b08151838b49096230f7a51a57c8f225421dba0b460aec`, VoiceId `27328672` SHA `b92a1a6f31a91d971a6843fd6c58fda427f3ea4addbe4d8ca86888c9406bca02`, Dropbear `2787720` SHA `374be9f85dabfab4d1f649d553f45e6238973e272b447fd2d81c2ab24a654db2`, Dropbearkey `2370048` SHA `86dee7ca66376f9ff463dd3d455e8f248239becdeb46ea8f71886ef1eaa4d3e7`. **Нет SHA совпадений с ожидаемыми ELF R2-R5 в этой ограниченной выборке; это не полное сканирование колонки.** [G1 live receipts и реестр](RELEASE_G1_INVENTORY_2026-12-13.md).
 - **Подтверждённая история назначения поколений:** R2 one-turn; R3 one-turn с adaptive input-end, **НЕ два вопроса подряд**; R4/R4diag two-turn без второго wake, R4diag два хода подтверждены 11 декабря; R5 до 16 по проекту, тест 3 хода не принят (EOF). Из private `docs/HANDOFF_2026-12-10_R2_R3_R4_R5_MEMORY.md` и pinned live scripts R2/R3 `--one-live-turn`.
