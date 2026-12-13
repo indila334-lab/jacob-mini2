@@ -29,7 +29,7 @@ class RecoveryAcquisitionTests(unittest.TestCase):
         self.assertTrue(seen.issubset(pins))
         self.assertEqual(len(seen), 2)
 
-    def test_phone_only_never_remote():
+    def test_phone_only_never_remote(self):
         self.assertIn('dest="$HOME/jacob-recovery-r4diag"', self.text)
         self.assertNotRegex(self.text, r"(?m)^\s*(?:ssh|scp|rsync|adb)\b")
         self.assertNotIn("/data/opt/", self.text)
