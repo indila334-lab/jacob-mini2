@@ -21,17 +21,17 @@ class ContextHandoffTests(unittest.TestCase):
         cls.agents = AGENTS.read_text(encoding="utf-8")
 
     def test_exactly_one_now(self):
-        self.assertEqual(len(re.findall(r"(?m)^## СЕЙЧАС\\b", self.current)), 1)
+        self.assertEqual(len(re.findall(r"(?m)^## СЕЙЧАС\b", self.current)), 1)
         self.assertEqual(self.current.count("### ОДИН СЛЕДУЮЩИЙ ШАГ"), 1)
 
     def test_current_has_clock_evidence_and_real_next_step(self):
         self.assertIn("13 декабря 2026, 03:41 МСК", self.current)
         self.assertIn("G2_R4DIAG_GO_ONLY_OK", self.current)
         self.assertIn("G2.4:", self.current)
-        self.assertIn("НЕ на Mini 2", self.current)
+        self.assertIn("НЕ доставлены", self.current)
 
     def test_date_sections_reverse_sorted(self):
-        dates = re.findall(r"(?m)^## (\\d{1,2}) декабря (\\d{4})\\b", self.timeline)
+        dates = re.findall(r"(?m)^## (\d{1,2}) декабря (\d{4})\b", self.timeline)
         self.assertGreaterEqual(len(dates), 4)
         keys = [(int(year), 12, int(day)) for day, year in dates]
         self.assertEqual(keys, sorted(keys, reverse=True))
