@@ -28,7 +28,8 @@ class ContextHandoffTests(unittest.TestCase):
         self.assertIn("13 декабря 2026, 03:41 МСК", self.current)
         self.assertIn("G2_R4DIAG_GO_ONLY_OK", self.current)
         self.assertIn("G2.4:", self.current)
-        self.assertIn("НЕ доставлены", self.current)
+        self.assertIn("доставлены найденные сегодня три ELF R4diag", self.current)
+        self.assertIn("не считать их установленными", self.current)
 
     def test_date_sections_reverse_sorted(self):
         dates = re.findall(r"(?m)^## (\d{1,2}) декабря (\d{4})\b", self.timeline)
