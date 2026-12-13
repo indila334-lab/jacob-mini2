@@ -25,7 +25,7 @@ class ContextHandoffTests(unittest.TestCase):
         self.assertEqual(self.current.count("### ОДИН СЛЕДУЮЩИЙ ШАГ"), 1)
 
     def test_current_has_clock_evidence_and_real_next_step(self):
-        self.assertIn("13 декабря 2026, 03:41 МСК", self.current)
+        self.assertIn("13 декабря 2026, 03:44:50 МСК", self.current)
         self.assertIn("G2_R4DIAG_GO_ONLY_OK", self.current)
         self.assertIn("G2.4:", self.current)
         self.assertIn("доставлены найденные сегодня три ELF R4diag", self.current)
