@@ -1,6 +1,27 @@
 # G1 — инвентаризация поколений R2, R3, R4diag, R5
 **Начато:** 13 декабря 2026, 03:15 МСК. **Рабочий источник:** публичный `indila334-lab/jacob-mini2`. **Режим:** ещё НЕТ утверждённого install/reboot-safe release. Ни одна запись ниже не уполномочивает запускать эти версии на Mini 2.
 
+## G1.4 — полный owner-output targeted `find $HOME -maxdepth 5` (13.12.2026 ~03:27 МСК)
+**READ-ONLY локальный Termux, пять разрешённых имён**, 11 найденных файлов (некоторые SHA повторяются); `G1_4_DONE`. Байты и SHA256 из вывода владельца:
+
+| Путь от `$HOME` | Размер B | SHA256 | Значение |
+|---|---:|---|---|
+| `jacob-connector-test.hj5aTh/jacob-auto-connector-arm` | 6750370 | `3085cbc121e5d9e795b44925b1763fdac0113807bd9c98bf747a1c6b7a56d8db` | старый неизвестный коннектор |
+| `jacob-ready/jacob-auto-connector-arm` | 6750370 | `3085cbc121e5d9e795b44925b1763fdac0113807bd9c98bf747a1c6b7a56d8db` | тот же ранний коннектор |
+| `jacob-ready/jacob_stream_capture` | 636276 | `f966078636a3459143e05189532af5b2455f7eac36a6fe40cdb52295e04eb8e0` | ранний Rust, не R3 |
+| `jacob-ready/pcm-output-armhf` | 872388 | `937407f7d34aadfa35659d7a680fc625e5893b361659918becfe7b57b4a49bf2` | общий PCM R2/R3 |
+| `jacob-go-arm.q4Ht1w/jacob-auto-connector-arm` | 6750370 | `e10bac7ed1e8cda8fcf825ee2328e48fee628e3af87a8b154962ae30e63225d7` | старый неизвестный коннектор |
+| `jacob-ready-v2/jacob-auto-connector-arm` | 7405728 | `f07d51348b265719fb8941c4c06e43b1a6e1161d0d939356824fd771e7bad5a3` | **R3 Go EXACT** |
+| `jacob-ready-v2/jacob_stream_capture` | 675412 | `56eb3279d684bc96a8dab67cdbd59a45a18976bad3c27146c602c06f570439ad` | **R3/R2 Rust EXACT** |
+| `jacob-ready-v2/pcm-output-armhf` | 872388 | `937407f7d34aadfa35659d7a680fc625e5893b361659918becfe7b57b4a49bf2` | **R3/R2 PCM EXACT** |
+| `jacob-ready-v2/launch-one-turn-armhf` | 875272 | `dbb5b5be27ac9ffde7f0d114b80e63f11e419c6fd2b920aa2c299e2da11681f9` | **R3/R2 launch EXACT** |
+| `jacob-ready-r4/jacob_followup_capture` | 669604 | `4a5e402466bef196b9e75a2b40d37bc77b3f6e3cdf3ad09121f0b29786535c1e` | **LEGACY R4** |
+| `jacob-ready-r4/jacob-auto-connector-arm` | 7536800 | `22f826af996329618343679c28e17ba98ca73283123dd465cdfe5ede08e92af5` | **LEGACY R4** |
+
+**Строгий результат:** из SHA этих 11 файлов **не найдены** exact R2 Go `02eb090...`, exact physically successful R4diag Rust first `b66d670...`, followup `76244322...`, Go `87ffd8d...` или R5 Go (`59e9f83...`/`8e0cd25...`). Это ограниченный `find` по домашнему каталогу (глубина 5, пять имён, без архивов, без парсинга именованных по-разному файлов); отсутствие exact бинарника **не значит** отсутствия в релизе/Actions GitHub или в tar/ZIP. Каталог `jacob-r4diag` по отдельной проверке содержит телефонный runner и вспомогательные скрипты; правильная next action **НЕ новый широкий grep/find**.
+
+**Переход к G2:** по проверенным исходным установщикам GitHub доступны pinned release-адреса двух успешных ARM Rust: `v2-firstmic-sixlanes-diag-20261211/jacob_stream_capture` sha `b66d670...`, `v2-followup-no-local-gate-20261211/jacob_followup_capture` sha `76244322...`. Старый `r4diag/install_go_earlyrelease_from_termux.sh` скачивал другой Go `1cbebd6...`, **НЕ успешный `87ffd8d...`**; его не смешивать. Для полного G2 всё ещё нужны точный Go artifact `87ffd8...`, player и controller/guardian SHA, и end-to-end host verify до записи в Mini2.
+
 ## G1.3 — R4 legacy + R4diag phone scripts (13.12.2026 ~03:26 МСК)
 Владелица провела **локальный read-only** `find -maxdepth 3` по **ровно двум телефонным каталогам** `$HOME/jacob-r4diag` и `$HOME/jacob-ready-r4`, с allowlist имён файлов. Получено 6 совпадений (размер в байтах и SHA256; **первичный stdout в чате**):
 
