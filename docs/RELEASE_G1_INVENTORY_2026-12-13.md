@@ -1,6 +1,22 @@
 # G1 — инвентаризация поколений R2, R3, R4diag, R5
 **Начато:** 13 декабря 2026, 03:15 МСК. **Рабочий источник:** публичный `indila334-lab/jacob-mini2`. **Режим:** ещё НЕТ утверждённого install/reboot-safe release. Ни одна запись ниже не уполномочивает запускать эти версии на Mini 2.
 
+## G1.3 — R4 legacy + R4diag phone scripts (13.12.2026 ~03:26 МСК)
+Владелица провела **локальный read-only** `find -maxdepth 3` по **ровно двум телефонным каталогам** `$HOME/jacob-r4diag` и `$HOME/jacob-ready-r4`, с allowlist имён файлов. Получено 6 совпадений (размер в байтах и SHA256; **первичный stdout в чате**):
+
+| Каталог / файл | Байты | SHA256 | Интерпретация |
+|---|---:|---|---|
+| `jacob-r4diag/r4diag-phone.sh` | 10071 | `f3c4e4c757e4917a053089ffc35bc686d49b46f7eb464279a425d3cd0d2c8211` | телефонный R4diag runner, **наличие не доказывает полного ELF-комплекта** |
+| `jacob-r4diag/install_go_r4baseline_20261211.sh` | 7577 | `f49b647d08cb8e1e0cf4b55a788e48a57eccd17f022b24c15110f6449569fc82` | вспомогательный установщик старого Go baseline; не исполнять без release gate |
+| `jacob-r4diag/check_r4baseline_20261211.sh` | 3489 | `4602dedf216cbf54e0f60b4e92a13b259cf374bed2dda377036c3e33066b9f32` | вспомогательный checker baseline, не доказанный release |
+| `jacob-ready-r4/jacob_followup_capture` | 669604 | `4a5e402466bef196b9e75a2b40d37bc77b3f6e3cdf3ad09121f0b29786535c1e` | **LEGACY R4 followup**, НЕ успешный R4diag NoGate `76244322...` |
+| `jacob-ready-r4/jacob-auto-connector-arm` | 7536800 | `22f826af996329618343679c28e17ba98ca73283123dd465cdfe5ede08e92af5` | **LEGACY R4 Go**, НЕ успешный R4diag `87ffd8d...` |
+| `jacob-ready-r4/v2-dialogue-trial-r4.sh` | 9553 | `f12ff76dbfb6f56dd91af0800f0fab31bbea7c3fdeef0c7f3351b409a67a5588` | legacy R4 controller; не заменяет конечный R4diag controller |
+
+**Шесть файлов найдены только среди allowlist в двух каталогах;** это не полная проверка всего Termux. Нет основания считать, что точные ELF R4diag отсутствуют в остальных телефонных папках / GitHub release. Важно: source `r4diag/install_followup_nogate_from_termux.sh` публичного GitHub ранее **скачивал** SHA-проверенный ARM ELF `76244322...` через GitHub Releases во временную папку, устанавливал через SSH в /dev/shm, затем очищал временную папку; телефонный архив мог его не содержать. Исходник/релиз надо проверить независимо, а НЕ искать в legacy R4.
+
+**Следующая G1.4:** targeted read-only поиск только **имён** voice ELF и контроллеров в прочих телефонных `jacob-*` папках (без чтения секретов), затем hashes только для кандидатов. Одновременно изучить публичные R4diag source/release как альтернативный воспроизводимый источник exact binary. R2 отдельный Go не найден в проверенной `jacob-ready-v2`, остальные хранилища не проверены.
+
 ## G1.2 — Проверка на телефоне Termux (13.12.2026 ~03:25 МСК)
 Владелица выполнила **локальный, без SSH**, цикл `sha256sum` в `$HOME/jacob-ready-v2`. Все четыре файла **FOUND и EXACT MATCH с R3-пинами** из `inventory/expected_binary_hashes.json`:
 - `jacob_stream_capture`: `56eb3279d684bc96a8dab67cdbd59a45a18976bad3c27146c602c06f570439ad`;
