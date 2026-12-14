@@ -10,6 +10,7 @@ import shlex
 import subprocess
 import tarfile
 import time
+import zipfile
 import ipaddress
 from urllib.parse import urlsplit
 
@@ -25,6 +26,15 @@ PINNED = @PINNED@
 PINS = @PINS@
 PAYLOAD_SHA = @PAYLOAD_SHA@
 PACKED = b"""@PACKED@"""
+
+
+def installer_source():
+    # Works both from the downloadable zipapp and the private recovery copy.
+    path = Path(__file__).resolve()
+    if path.name == '__main__.py' and path.parent.is_file():
+        with zipfile.ZipFile(path.parent) as archive:
+            return archive.read('__main__.py')
+    return path.read_bytes()
 
 
 def baseline():
@@ -153,7 +163,7 @@ def save_phone(files,run,lines):
     check(digest(manifest(copy))==lines[3],'snapshot_manifest')
     dest=HOME/'jacob-working/natural'/('baseline-'+run)
     copy['MANIFEST.sha256']=manifest(copy)
-    copy['install.py']=Path(__file__).read_bytes()
+    copy['install.py']=installer_source()
     copy['PHONE.sha256']=manifest(copy)
     if dest.exists():
         check(not dest.is_symlink() and all(regular(dest/n) and (dest/n).read_bytes()==b
@@ -197,7 +207,7 @@ def main():
     os.umask(0o077)
     parser=argparse.ArgumentParser(description=__doc__)
     modes=parser.add_mutually_exclusive_group(required=True)
-    for name in ['setup','trial','status','rollback']:
+    for name in ['install','trial','status','rollback']:
         modes.add_argument('--'+name,action='store_true')
     for name in ['resume','enable','start']:
         modes.add_argument('--'+name,metavar='ID')
@@ -224,9 +234,12 @@ fi"""))
     run=args.resume or args.enable or args.start or secrets.token_hex(12)
     check(re.fullmatch('[a-f0-9]{24}',run),'invalid_id')
     files=kit(baseline())
+    if args.install:
+        install(ssh,files)
+        print('INSTALLED_ONLY=1  Голосовой тест не запущен. Настройки автозапуска не менялись.')
+        return
     if not args.resume:
         secret=config()
-        install(ssh,files)
     if not (args.enable or args.start):
         if not args.resume:
             print('ID='+run+'  При потере связи используйте --resume '+run,flush=True)
@@ -236,11 +249,7 @@ fi"""))
         except KeyboardInterrupt:
             print(manage(ssh,'rollback'))
             return
-        if not args.setup:return
-        answer=input('Если ответы слышны и Алиса вернулась, включить Джейкоба после загрузки и сохранить доступ XiaoZhi на колонке? [да/нет] ').strip().lower()
-        if answer not in ('да','yes'):
-            print('Автозагрузка не включена. Архив сохранён, штатная Алиса работает.')
-            return
+        return
     result = manage(ssh,'start' if args.start else 'enable',run,secret)
     if result=='BOOT_UNAVAILABLE':
         print('Автозагрузка не подтверждена. Запускаю до перезагрузки без записи ключей во flash.')

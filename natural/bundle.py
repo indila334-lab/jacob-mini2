@@ -25,7 +25,8 @@ def package(agent, capture, *, fixture=False):
     ast.parse(source)
     verifier = (RECOVERY / 'verify_r5.py').read_text().split("if __name__ == '__main__':")[0]
     receipt = json.loads((RECOVERY / 'baselines/r5/receipt.json').read_text())
-    payload = {p.name: p.read_bytes() for p in (HERE/'device').iterdir() if p.suffix in ('.sh','.json')}
+    names = ('archive.sh','common.sh','controller.sh','guardian.sh','manager.sh','params.json')
+    payload = {name:(HERE/'device'/name).read_bytes() for name in names}
     for name in payload:
         if name.endswith('.sh'):
             subprocess.run(['sh','-n'], input=payload[name], check=True)

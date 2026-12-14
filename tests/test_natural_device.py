@@ -117,13 +117,14 @@ esac''')
         self.wait(lambda:(stage/'prompt').is_file())
         self.assertFalse((self.root/'running').exists())
         # A normal init stop must not turn a single reboot into an uninstall.
-        subprocess.run(['sh',str(hook),'stop'],check=True,capture_output=True,timeout=22)
+        env={**os.environ,'PATH':str(self.root/'tools')+os.pathsep+os.environ['PATH']}
+        subprocess.run(['sh',str(hook),'stop'],env=env,check=True,timeout=22)
         self.assertTrue((self.base/'enabled').is_file())
         self.assertTrue((self.root/'running').exists())
         self.assertFalse((self.root/'shm/jacob-natural.supervisor').exists())
         (self.root/'shm').rename(self.root/'previous-boot')
         (self.root/'shm').mkdir()
-        subprocess.run(['sh',str(self.root/'etc/init.d/rcS')],check=True,capture_output=True,timeout=8)
+        subprocess.run(['sh',str(self.root/'etc/init.d/rcS')],env=env,check=True,timeout=8)
         self.wait(lambda:next((self.root/'shm').glob('jacob-natural.*/prompt'),None))
         self.assertFalse((self.root/'running').exists())
         self.assertNotEqual(stage.name,'jacob-natural.'+(self.base/'active').read_text().strip())
@@ -221,21 +222,37 @@ esac''')
         with self.assertRaises(ValueError):
             a['monitor'](self.ssh,self.id,self.files)
 
-    def test_setup_cli(self):
+    def test_install_then_trial_cli(self):
         from unittest.mock import patch
         a=self.app
+        import runpy
+        import zipfile
+        archive=self.root/'Jacob-Natural.zip'
+        with zipfile.ZipFile(archive,'w') as bundle:
+            bundle.write(self.script,'__main__.py')
+        inner=runpy.run_path(str(archive))
+        self.assertEqual(inner['installer_source'](),self.script.read_bytes())
+        a['__file__']=inner['__file__']
         a['baseline']=lambda:b'offline-player'
         a['kit']=lambda unused:self.files
-        a['config']=lambda:b'{"offline":"private_fixture"}'
+        a['config']=lambda:self.fail("install attempted to read private configuration")
         a['connection']=lambda host:self.ssh
         mask=os.umask(0o077)
         try:
-            with patch('sys.argv',[str(self.script),'--setup']),patch('builtins.input',return_value='да'):
+            with patch('sys.argv',[str(self.script),'--install']):
+                a['main']()
+            self.assertTrue((self.root/'running').exists())
+            self.assertFalse((self.base/'active').exists())
+            self.assertFalse((self.base/'enabled').exists())
+            a['config']=lambda:b'{"offline":"private_fixture"}'
+            a['install']=lambda *args:self.fail("trial tried to reinstall")
+            with patch('sys.argv',[str(self.script),'--trial']):
                 a['main']()
         finally:os.umask(mask)
-        self.assertTrue((self.base/'enabled').is_file())
-        self.assertFalse((self.root/'running').exists())
-        self.assertIn('ROLLBACK=stock',a['manage'](self.ssh,'rollback'))
+        self.assertFalse((self.base/'enabled').exists())
+        self.assertFalse((self.root/'etc/init.d/S99zzjacob').exists())
+        self.assertTrue((self.root/'running').exists())
+        self.assertTrue(list((self.base/'saved').glob('*/MANIFEST.sha256')))
         self.assertFalse((self.base/'client.json').exists())
         for path in (self.base/'saved').rglob('*'):
             if path.is_file():self.assertNotIn(b'private_fixture',path.read_bytes())
