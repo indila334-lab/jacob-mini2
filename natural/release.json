@@ -12,9 +12,10 @@
     "params.json": 692,
     "pcm-output-armhf": 875164
   },
-  "hardware_verified": false,
+  "hardware_verified": true,
   "installer_sha256": "594bd6a0278763c836ae4817e6e27a11124454b0daf4b86cb058b9fa04502406",
   "payload_bytes": 4723402,
+  "receipt": "../recovery/baselines/natural-6/receipt.json",
   "release": "69cb4d145b5d875e59dde39ba1879ba34d54451bfe2f540cb3275e8832fd2022",
   "sha256": {
     "agent.gz": "6cf08d3d3e56b4fe864d150374f3f005c3e1592af5190fbe931749fc29d4fb24",
@@ -28,7 +29,7 @@
     "params.json": "f665ffc99f2a9a72b25fc4d2d4e76e5de31067aef0885762b97b3278590be8dc",
     "pcm-output-armhf": "0948f9ffda5ca75d44a4d9a4ce410abdbe6f68653a20dab750f38da12a30267c"
   },
-  "status": "candidate",
+  "status": "accepted_trial",
   "termux_local_dependency": "verified R5 pcm-output-armhf",
   "termux_zip_sha256": "ee6fb29035bb24b36f5237182db061dbcf35cedaf9e66402d426b03bd4d78a3e"
 }

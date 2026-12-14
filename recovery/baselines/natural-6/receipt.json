@@ -1,0 +1,19 @@
+{
+  "profile": "natural-6",
+  "source": "Owner Termux trial receipt. No account data, transcripts or private files.",
+  "received_utc": "2026-12-14T22:06:29Z",
+  "run": "f85701e9d86ab777cc805e90",
+  "turns": 6,
+  "end": "FINISH_COMMAND",
+  "stock_restore": "confirmed",
+  "snapshot_manifest_sha256": "e8553355866786cc11d4a20d231f01c597786e35ee8c1533dd25e72f073634be",
+  "release": "69cb4d145b5d875e59dde39ba1879ba34d54451bfe2f540cb3275e8832fd2022",
+  "installer_sha256": "594bd6a0278763c836ae4817e6e27a11124454b0daf4b86cb058b9fa04502406",
+  "termux_zip_sha256": "ee6fb29035bb24b36f5237182db061dbcf35cedaf9e66402d426b03bd4d78a3e",
+  "artifact_commit": "493f0b731b73e1429aacfb4696b9d00f2dafd308",
+  "archive_on_device": "/data/opt/jacob-natural/saved/f85701e9d86ab777cc805e90",
+  "archive_on_phone": "~/jacob-working/natural/baseline-f85701e9d86ab777cc805e90",
+  "first_wake": "alisa",
+  "reboot_verified": null,
+  "idle_verified": null
+}
