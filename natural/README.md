@@ -7,16 +7,17 @@
 
 ## С телефона
 
-Сохраните [Jacob-Natural.zip](termux/Jacob-Natural.zip) в «Загрузки» того же телефона.
-Архив открывает Python, распаковывать вручную не нужно. Если браузер добавил к имени
-номер, используйте фактическое имя файла. Нужна домашняя сеть красной Mini 2 и тот же
-Termux с уже проверенным ключом SSH и исходным архивом R5.
+Сохраните тот же Termux с уже проверенным ключом SSH и исходным архивом R5.
+Подключитесь к домашней сети красной Mini 2. Архив открывает Python.
+Для [ZIP](termux/Jacob-Natural.zip) из этой версии доступна установка с прямым
+скачиванием в домашний каталог Termux. Доступ к общей папке Android не нужен.
 
 **Однократная установка.** Штатная Алиса продолжает работать.
-Эта команда не читает настройки XiaoZhi и не отправляет их.
+Эта строка скачивает ZIP по фиксированному коммиту, проверяет SHA-256 и запускает
+установку только при совпадении. Она не читает настройки XiaoZhi и не отправляет их.
 
 ```sh
-python ~/storage/downloads/Jacob-Natural.zip --install
+cd ~ && python -c 'import hashlib,pathlib,sys,urllib.request as u; b=u.urlopen("https://raw.githubusercontent.com/indila334-lab/jacob-mini2/493f0b731b73e1429aacfb4696b9d00f2dafd308/natural/termux/Jacob-Natural.zip",timeout=90).read(); hashlib.sha256(b).hexdigest()=="ee6fb29035bb24b36f5237182db061dbcf35cedaf9e66402d426b03bd4d78a3e" or sys.exit("SHA256_ERROR"); pathlib.Path("Jacob-Natural.zip").write_bytes(b)' && python ~/Jacob-Natural.zip --install
 ```
 
 Ждите `INSTALLED_ONLY=1`. При ошибке остановитесь. Проверка сверяет точные SHA-256
@@ -30,7 +31,7 @@ python ~/storage/downloads/Jacob-Natural.zip --install
 Алису. Говорите после подсказки.
 
 ```sh
-python ~/storage/downloads/Jacob-Natural.zip --trial
+python ~/Jacob-Natural.zip --trial
 ```
 
 Первый вопрос начните с «Алиса». После полного ответа задайте следующий вопрос без
