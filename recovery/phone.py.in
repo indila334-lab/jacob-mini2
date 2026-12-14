@@ -1,0 +1,384 @@
+#!/usr/bin/env python3
+"""Termux local installation and owner-initiated test. No network downloads."""
+import argparse
+import datetime
+import hashlib
+import io
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shlex
+import shutil
+import subprocess
+import sys
+import tarfile
+import time
+from urllib.parse import urlsplit
+import zipfile
+
+PROFILE = '@VERSION@'
+TURNS = @TURNS@
+ROOT = '/data/opt/jacob-' + PROFILE
+HOME = Path.home()
+STORE = HOME / 'jacob-working' / PROFILE
+PCM = 'pcm-output-armhf'
+GO = 'jacob-auto-connector-arm'
+PINS = {
+    'jacob_stream_capture': (683844, 'b66d670740ef6d252c870902b599babab2630058b1365b80385b6c223fb9b57c'),
+    'jacob_followup_capture': (679556, '76244322abcada4d078c9afbad1f0cf154607c84f4fefb23c133c86fd322a7d6'),
+    GO: (7536800 if TURNS == 2 else None, '@GO@'),
+    PCM: (875164, '@PLAYER@'),
+}
+CONTROLLER = @CONTROLLER@
+GUARDIAN = @GUARDIAN@
+
+
+def require(ok, message):
+    if not ok:
+        raise SystemExit(message)
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def regular(path):
+    return not path.is_symlink() and path.is_file()
+
+
+def valid_elf(name, data):
+    size, digest = PINS[name]
+    return ((size is None or size == len(data)) and sha(data) == digest
+            and data[:6] == b'\x7fELF\x01\x01' and data[18:20] == b'\x28\x00'
+            and data[39] == 5 and (name == GO or data[37] & 4))
+
+
+def component(name, source):
+    candidates = [source / name]
+    if name == PCM:
+        member = 'pcm-output-r4-buffered-armhf'
+        candidates += [HOME / 'jacob-r4diag/payload' / member, source / member]
+    for path in candidates:
+        if regular(path):
+            data = path.read_bytes()
+            if valid_elf(name, data):
+                return data
+    if name == PCM:
+        for folder in (source, HOME, HOME / 'storage/downloads', Path('/sdcard/Download')):
+            archive = folder / 'Jacob-R4diag-PCM-verified.zip'
+            if not regular(archive):
+                continue
+            with zipfile.ZipFile(archive) as z:
+                for item in z.infolist():
+                    if Path(item.filename).name in (member, PCM) and item.file_size == PINS[PCM][0]:
+                        data = z.read(item)
+                        if valid_elf(PCM, data):
+                            return data
+    raise SystemExit(f'Нет проверенного ARM ELF {name} в {source}. Ожидается SHA-256 {PINS[name][1]}')
+
+
+def config():
+    try:
+        test = json.loads((HOME / 'xiaozhi_test.json').read_text())
+        ws = json.loads((HOME / 'xiaozhi_response.json').read_text())['websocket']
+        obj = dict(url=ws['url'], token=ws['token'], mac=test['mac'], uuid=test['uuid'])
+        url = urlsplit(obj['url'])
+        data = json.dumps(obj).encode()
+        if (all(isinstance(v, str) and v for v in obj.values()) and len(data) <= 8192
+                and url.scheme == 'wss' and url.hostname and url.username is None and url.password is None):
+            return data
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        pass
+    raise SystemExit('Проверьте локальные xiaozhi_test.json и xiaozhi_response.json')
+
+
+def connection(host):
+    key = HOME / 'alice-mini2-phone'
+    require(regular(key), 'Нет ключа ~/alice-mini2-phone')
+    old = HOME / 'jacob-r4diag/r4diag-phone.sh'
+    if not host and regular(old):
+        # Read only the address. Never execute the historical script.
+        match = re.search(rb'-p 2222 root@([0-9.]+)\s', old.read_bytes())
+        if match:
+            host = match[1].decode()
+    ip = ipaddress.IPv4Address(host or input('IPv4 красной Mini 2: ').strip())
+    return ['ssh', '-T', '-oBatchMode=yes', '-oStrictHostKeyChecking=yes',
+            '-oIdentitiesOnly=yes', '-oConnectTimeout=8', '-oServerAliveInterval=10',
+            '-oServerAliveCountMax=3', '-i', str(key), '-p', '2222', 'root@' + str(ip)]
+
+
+def remote(ssh, script, data=b''):
+    cmd = 'sh -c ' + shlex.quote('set -eu\numask 077\n' + script)
+    proc = subprocess.run(ssh + [cmd], input=data, stdout=subprocess.PIPE, timeout=150)
+    text = proc.stdout.decode(errors='replace').strip()
+    if proc.returncode:
+        for line in text.splitlines():
+            if re.fullmatch(r'JACOB_[A-Z_]+=[a-zA-Z0-9_]+', line):
+                print(line, file=sys.stderr)
+        details = {20: 'архитектура или /data/opt', 21: 'небезопасный путь',
+                   22: 'SHA-256 установленного файла', 23: 'файлы не исполняются на этом разделе',
+                   24: 'недостаточно места', 25: 'параллельная публикация', 255: 'соединение SSH'}
+        raise SystemExit(f'Ошибка Mini 2, код {proc.returncode}: {details.get(proc.returncode, "см. диагностику")}')
+    return text
+
+
+def checksums(files):
+    return ''.join(f'{sha(data)}  {name}\n' for name, data in sorted(files.items())).encode()
+
+
+def payload(source):
+    files = {'bin/' + name: component(name, source) for name in PINS}
+    files.update({'controller.sh': CONTROLLER.encode(), 'guardian.sh': GUARDIAN.encode()})
+    files['SHA256SUMS'] = checksums(files)
+    return files
+
+
+def stream(files):
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode='w', format=tarfile.USTAR_FORMAT) as tar:
+        for name, data in files.items():
+            entry = tarfile.TarInfo(name)
+            entry.mode = 0o600 if name == 'SHA256SUMS' else 0o700
+            entry.size = len(data)
+            tar.addfile(entry, io.BytesIO(data))
+    return buf.getvalue()
+
+
+def verify(files):
+    cmds = ['[ -d bin ] && [ ! -L bin ] || exit 21']
+    for name, data in files.items():
+        cmds.append(f'[ -f {name} ] && [ ! -L {name} ] && '
+                    f'[ "$(sha256sum {name} | cut -d " " -f 1)" = {sha(data)} ] || exit 22')
+        if name != 'SHA256SUMS':
+            cmds.append(f'[ -x {name} ] || exit 23')
+    return '\n'.join(cmds + ['sh -n controller.sh', 'sh -n guardian.sh'])
+
+
+def install(ssh, files, release, run):
+    # One streamed tar, a same-filesystem rename, no second staged copy.
+    kib = sum((len(data) + 4095) // 4096 * 4 for data in files.values())
+    state = remote(ssh, f'''
+case "$(uname -m)" in armv7*|armv8*|aarch64) ;; *) echo JACOB_ERROR=abi; exit 20;; esac
+[ -d /data/opt ] && [ -w /data/opt ] || exit 20
+for tool in setsid nohup sha256sum tar readlink pidof cmp awk grep; do command -v "$tool" >/dev/null; done
+for dir in {ROOT} {ROOT}/results; do
+ [ ! -L "$dir" ] || exit 20
+ [ -d "$dir" ] || mkdir "$dir"
+done
+[ ! -L {release} ] || exit 21
+if [ -d {release} ]; then
+ cd {release}
+ {verify(files)}
+ echo REUSE
+else
+ free=$(df -k /data/opt | awk 'END {{print $(NF-2)}}')
+ [ "$free" -ge {kib} ] || {{ echo JACOB_ERROR=low_flash; echo JACOB_FLASH_KIB=available_${{free}}_required_{kib}; exit 24; }}
+ echo INSTALL
+fi''')
+    require(state in ('REUSE', 'INSTALL'), 'Неизвестный ответ Mini 2')
+    if state == 'INSTALL':
+        remote(ssh, f'''
+cd {ROOT}
+mkdir .new-{run}
+trap 'rm -rf {ROOT}/.new-{run}' EXIT
+cd .new-{run}
+mkdir bin
+tar -xf -
+{verify(files)}
+cd ..
+mkdir .publish || exit 25
+trap 'rmdir {ROOT}/.publish; rm -rf {ROOT}/.new-{run}' EXIT
+[ ! -e {release} ] && [ ! -L {release} ] || exit 25
+mv .new-{run} {release}
+cd {release}
+{verify(files)}
+''', stream(files))
+    print(state, release, flush=True)
+
+
+def write(path, data):
+    temporary = path.with_name('.' + path.name + '.' + secrets.token_hex(6))
+    with temporary.open('xb') as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    temporary.replace(path)
+
+
+def prepare(files, run):
+    STORE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    require(not STORE.is_symlink() and not STORE.parent.is_symlink(), 'Небезопасный путь архива')
+    require(shutil.disk_usage(STORE).free > sum(map(len, files.values())) + Path(__file__).stat().st_size,
+            'Недостаточно места в Termux для резервной копии')
+    pending = STORE / ('pending-' + run)
+    pending.mkdir(mode=0o700)
+    (pending / 'bin').mkdir()
+    for name, data in files.items():
+        write(pending / name, data)
+    write(pending / 'install.py', Path(__file__).read_bytes())
+    write(pending / 'KIT.sha256', checksums({**files, 'install.py': (pending / 'install.py').read_bytes()}))
+    check_kit(pending, files)
+    return pending
+
+
+def check_kit(folder, files):
+    expected = {**files, 'install.py': Path(__file__).read_bytes()}
+    for name, data in expected.items():
+        require(regular(folder / name) and (folder / name).read_bytes() == data,
+                'Повреждён комплект: ' + name)
+    require((folder / 'KIT.sha256').read_bytes() == checksums(expected), 'Повреждён манифест')
+
+
+def classify(receipt, run, digest, turns):
+    lines = receipt.splitlines()
+    require(lines[:5] == ['release=' + digest, 'run=' + run, 'go=0', 'exit=0', 'restore=confirmed'],
+            'Нет согласованной квитанции Go и восстановления Алисы')
+    expected = []
+    for n in range(1, turns + 1):
+        expected.extend(['JACOB_DIALOGUE_SOURCE_RELEASE_ACK', f'JACOB_DIALOGUE_TURN_PLAYBACK_DRAINED={n}'])
+    expected.append(f'JACOB_DIALOGUE_TURNS_COMPLETED={turns}')
+    require(all(re.fullmatch(r'JACOB_DIALOGUE_(SOURCE_RELEASE_ACK|TURN_PLAYBACK_DRAINED=[1-9]|TURNS_COMPLETED=[1-9])', line)
+                for line in lines[5:]), 'Неизвестная строка квитанции')
+    return lines[5:] == expected
+
+
+def finish(folder, files, run, receipt):
+    digest = sha(files['SHA256SUMS'])
+    accepted = classify(receipt, run, digest, TURNS)
+    check_kit(folder, files)
+    result = dict(profile=PROFILE, run=run, release=digest, receipt=receipt.splitlines(),
+                  archived_utc=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                  required_turns=TURNS, accepted=accepted)
+    write(folder / 'result.json', (json.dumps(result, indent=2) + '\n').encode())
+    names = [*files, 'install.py', 'KIT.sha256', 'result.json']
+    @ARCHIVE_PHASES@manifest = checksums({name: (folder / name).read_bytes() for name in names})
+    write(folder / 'MANIFEST.sha256', manifest)
+    require((folder / 'MANIFEST.sha256').read_bytes() == checksums(
+        {name: (folder / name).read_bytes() for name in names}), 'Ошибка чтения архива')
+    target = STORE / (('baseline-' if accepted else 'observed-') + run)
+    require(not target.exists(), 'Архив с таким ID уже существует')
+    folder.rename(target)
+    print('ARCHIVE=' + str(target))
+    print('GO_EXIT=0 STOCK_RESTORE=confirmed')
+    if accepted:
+        print(f'{PROFILE.upper()}_BASELINE_SAVED turns={TURNS} release={digest}')
+    else:
+        print('Диалог сохранён, полная последовательность ходов не подтверждена.')
+    return accepted
+
+
+def monitor(ssh, run, files, folder):
+    stage = '/dev/shm/jacob-frontend.' + run
+    trial = stage + '/v2-dialogue-trial-' + PROFILE
+    permanent = ROOT + '/results/' + run
+    prompted = set()
+    deadline = time.monotonic() + @TIMEOUT@ + 200
+    while time.monotonic() < deadline:
+        status = remote(ssh, f'''
+d={trial}
+@WAIT_READY@if [ -f {permanent} ]; then cat {permanent}
+elif [ -f "$d/exit" ]; then
+ if [ -f "$d/result" ] && [ "$(cat "$d/exit")" = 0 ] && [ -f "$d/restored" ]; then cat "$d/result"
+ else
+  echo FAILED
+  [ ! -f "$d/restored" ] || echo STOCK_RESTORED
+  grep -E '^JACOB_(MEMORY_KIB=[a-zA-Z0-9_]+|CONVERSATION_ERROR=[a-zA-Z0-9_]+|V2_LAUNCHER_EXIT=[0-9]+|V2_RESTORE=[a-zA-Z_]+)$' "$d/controller.log" 2>/dev/null || :
+ fi
+elif [ -f "$d/guardian-result" ]; then echo GUARDIAN; cut -d ' ' -f1 "$d/guardian-result"
+elif [ -d "$d" ]; then
+ echo WAIT
+ if [ {TURNS} = 2 ]; then
+  grep -Fxq JACOB_STREAM_ARMED "$d/controller.log" 2>/dev/null && echo READY1 || :
+  grep -Fxq JACOB_FOLLOWUP_LISTENING_READY "$d/controller.log" 2>/dev/null && echo READY2 || :
+ else
+  for i in 1 2 3; do [ ! -f "$d/ready-turn-$i" ] || echo READY$i; done
+ fi
+else echo MISSING; fi''')
+        @COLLECT_PHASES@if status.startswith('release='):
+            accepted = finish(folder, files, run, status)
+            # Only discard our private transient directory after a durable archive.
+            remote(ssh, f'if [ -f {trial}/exit ] && [ -f {trial}/restored ]; then rm -rf {stage}; fi')
+            return 0 if accepted else 3
+        if status.startswith(('FAILED', 'GUARDIAN', 'MISSING')):
+            print(status)
+            raise SystemExit('Испытание не принято. Проверьте статус восстановления Алисы.')
+        require(status.startswith('WAIT'), 'Нет ответа контроллера')
+        for n in range(TURNS, 0, -1):
+            if f'READY{n}' in status.splitlines():
+                if n not in prompted:
+                    print('Говорите «Алиса» и первый вопрос.' if n == 1 else
+                          f'Вопрос {n} без «Алиса».', flush=True)
+                    prompted.add(n)
+                break
+        @RETRY@
+    raise SystemExit('Истёк срок наблюдения. Восстановление не подтверждено.')
+
+
+def require_baseline():
+    for folder in (HOME / 'jacob-working/r4diag').glob('baseline-*'):
+        if folder.is_symlink() or not (folder / 'result.json').is_file():
+            continue
+        result = json.loads((folder / 'result.json').read_text())
+        names = ['bin/' + n for n in PINS] + ['controller.sh', 'guardian.sh', 'SHA256SUMS',
+                                                'install.py', 'KIT.sha256', 'result.json']
+        if not all(regular(folder / n) for n in names):
+            continue
+        if checksums({n: (folder / n).read_bytes() for n in names}) != (folder / 'MANIFEST.sha256').read_bytes():
+            continue
+        if (result['profile'] == 'r4diag' and result['accepted'] is True
+                and classify('\n'.join(result['receipt']), folder.name[9:], sha((folder / 'SHA256SUMS').read_bytes()), 2)):
+            return
+    raise SystemExit('Для R5 сначала требуется сохранённая рабочая база R4diag')
+
+
+@R5_SUPPORT@def main():
+    os.umask(0o077)
+    parser = argparse.ArgumentParser(description=__doc__)
+    modes = parser.add_mutually_exclusive_group(required=True)
+    modes.add_argument('--live', action='store_true', help='Установить и провести голосовое испытание')
+    modes.add_argument('--install', action='store_true', help='Только разместить и проверить файлы')
+    modes.add_argument('--resume', metavar='ID', help='Получить результат без повторного запуска')
+    parser.add_argument('--host', help='IPv4 своей Mini 2')
+    args = parser.parse_args()
+    run = args.resume or secrets.token_hex(12)
+    require(re.fullmatch('[a-f0-9]{24}', run), 'Неверный ID')
+    if TURNS == 3 and not args.resume:
+        @CHECK_BASE@
+    ssh = connection(args.host)
+    if args.resume:
+        folder = STORE / ('pending-' + run)
+        files = payload(folder / 'bin')
+        check_kit(folder, files)
+        return monitor(ssh, run, files, folder)
+    beside = Path(__file__).resolve().parent / 'bin'
+    source = beside if (beside.parent / 'KIT.sha256').is_file() else HOME / ('jacob-recovery-' + PROFILE)
+    files = @LOAD_PAYLOAD@
+    release = ROOT + '/' + sha(files['SHA256SUMS'])
+    secret = config() if args.live else None
+    install(ssh, files, release, run)
+    if args.install:
+        return 0
+    folder = prepare(files, run)
+    @PROMPT@
+    print(f'ID={run}  При обрыве связи используйте --resume {run}', flush=True)
+    stage = '/dev/shm/jacob-frontend.' + run
+    response = remote(ssh, f'''
+cd {release}
+{verify(files)}
+[ ! -e {ROOT}/results/{run} ] || exit 26
+mkdir {stage}
+ln -s {release}/bin {stage}/v2-binaries-{PROFILE}
+JACOB_DIALOGUE_OPTIN=@OPTIN@ sh {release}/controller.sh launch {stage} {release}
+''', secret)
+    require('JACOB_V2_CONTROLLER=detached' in response.splitlines(), 'Нет подтверждения запуска')
+    return monitor(ssh, run, files, folder)
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, zipfile.BadZipFile, subprocess.TimeoutExpired) as exc:
+        sys.exit('Ошибка установки: ' + type(exc).__name__ + ' ' + str(getattr(exc, 'filename', '') or ''))

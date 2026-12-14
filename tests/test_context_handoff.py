@@ -28,15 +28,16 @@ class ContextHandoffTests(unittest.TestCase):
         self.assertIn("13 декабря 2026, 03:44:50 МСК", self.current)
         self.assertIn("G2_R4DIAG_GO_ONLY_OK", self.current)
         self.assertIn("G2.4:", self.current)
-        self.assertIn("доставлены найденные сегодня три ELF R4diag", self.current)
-        self.assertIn("не считать их установленными", self.current)
+        self.assertIn("baseline-630ef76f9fdbcfe97ddfc56f", self.current)
+        self.assertIn("GO_EXIT=0 STOCK_RESTORE=confirmed", self.current)
+        self.assertIn("Jacob-R5.py", self.current)
 
     def test_date_sections_reverse_sorted(self):
         dates = re.findall(r"(?m)^## (\d{1,2}) декабря (\d{4})\b", self.timeline)
         self.assertGreaterEqual(len(dates), 4)
         keys = [(int(year), 12, int(day)) for day, year in dates]
         self.assertEqual(keys, sorted(keys, reverse=True))
-        self.assertEqual(dates[0], ("13", "2026"))
+        self.assertEqual(dates[0], ("14", "2026"))
 
     def test_explicit_phone_vs_device_and_history(self):
         for token in ("PHONE VERIFIED", "DEVICE VERIFIED", "CI", "HISTORY", "PLAN"):

@@ -1,0 +1,9 @@
+# Wait close to the microphone, without opening SSH again for each poll.
+want={max(prompted, default=0) + 1}
+poll=0
+while [ -d "$d" ] && [ ! -f {permanent} ] && [ ! -f "$d/exit" ] &&
+      [ ! -f "$d/guardian-result" ] && [ ! -f "$d/ready-turn-$want" ] &&
+      [ "$poll" -lt 90 ]; do
+ sleep 0.1 2>/dev/null || sleep 1
+ poll=$((poll+1))
+done

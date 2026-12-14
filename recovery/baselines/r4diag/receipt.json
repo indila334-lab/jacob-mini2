@@ -1,0 +1,15 @@
+{
+  "profile": "r4diag",
+  "source": "Owner Termux output",
+  "received_utc": "2026-12-14T16:52:32Z",
+  "run": "630ef76f9fdbcfe97ddfc56f",
+  "release": "55ef3042156515acd5b746bae90659b539292cfea09b374d8e71d7832d13dbde",
+  "installer_sha256": "873a0810ba26dfe640b4b4573ff25f5e6376f2886c05099770ddf3c7675bc973",
+  "mode": "REUSE",
+  "go_exit": 0,
+  "stock_restore": "confirmed",
+  "turns": 2,
+  "archive": "baseline-630ef76f9fdbcfe97ddfc56f",
+  "heard_by_owner": null,
+  "reboot_verified": null
+}

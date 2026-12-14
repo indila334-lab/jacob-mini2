@@ -1,0 +1,65 @@
+# R5 runs offline from the verified R4diag archive plus the embedded ARM client.
+BASE_RELEASE = '@BASE_RELEASE@'
+BASE_RUN = '@BASE_RUN@'
+R5_GZIP_SHA = '@GZIP_SHA@'
+R5_GZIP = b"""@GZIP@"""
+
+
+def r5_client():
+    import base64
+    import gzip
+    packed = base64.b64decode(R5_GZIP)
+    require(sha(packed) == R5_GZIP_SHA, 'Повреждён сжатый клиент R5')
+    data = gzip.decompress(packed)
+    require(valid_elf(GO, data), 'Клиент R5 не прошёл проверку ARM и SHA-256')
+    return data
+
+
+def r5_source():
+    folder = HOME / 'jacob-working/r4diag' / ('baseline-' + BASE_RUN)
+    require(folder.is_dir() and not folder.is_symlink() and not (folder / 'bin').is_symlink(),
+            'Нет сохранённого каталога принятой R4diag ' + BASE_RUN)
+    names = ['bin/' + n for n in PINS] + ['controller.sh', 'guardian.sh']
+    contents = {}
+    for name in [*names, 'SHA256SUMS', 'install.py', 'KIT.sha256', 'result.json', 'MANIFEST.sha256']:
+        require(regular(folder / name), 'Отсутствует файл базы R4diag ' + name)
+        contents[name] = (folder / name).read_bytes()
+    manifest = contents.pop('MANIFEST.sha256')
+    require(checksums(contents) == manifest, 'Повреждён архив R4diag')
+    release = checksums({name: contents[name] for name in names})
+    require(contents['SHA256SUMS'] == release and sha(release) == BASE_RELEASE,
+            'Содержимое R4diag отличается от принятой версии')
+    result = json.loads(contents['result.json'])
+    require(result.get('profile') == 'r4diag' and result.get('accepted') is True
+            and result.get('release') == BASE_RELEASE and result.get('run') == BASE_RUN
+            and classify('\n'.join(result['receipt']), BASE_RUN, BASE_RELEASE, 2),
+            'Нет квитанции двух ходов принятой R4diag')
+    return folder / 'bin'
+
+
+def r5_payload(source):
+    files = {'bin/' + name: component(name, source) for name in PINS if name != GO}
+    files['bin/' + GO] = r5_client()
+    files.update({'controller.sh': CONTROLLER.encode(), 'guardian.sh': GUARDIAN.encode()})
+    files['SHA256SUMS'] = checksums(files)
+    return files
+
+
+def r5_diagnostics(ssh, trial, folder):
+    # Numeric phase markers only. Never copy free text, credentials or full logs.
+    pattern = (r'JACOB_DIALOGUE_(TURN=[1-3]|SOURCE_RELEASE_ACK|INPUT_STOP_SENT|'
+               r'BACKEND_CLOSED_BEFORE_STT_CLOSE_CODE=-?[0-9]+|'
+               r'(STT_MS|TTS_START_MS|FIRST_AUDIO_MS|TURN_PLAYBACK_DRAINED|TURNS_COMPLETED)=[0-9]+|'
+               r'INPUT_NUMERIC_FRAMES=[0-9]+( INPUT_NUMERIC_(MEAN|PEAK|NONZERO|ABOVE50|ABOVE200|ABOVE450|VOICED)=[0-9]+)+|'
+               r'END_IDLE_OR_SERVER_GOODBYE)|JACOB_V2_LAUNCHER_EXIT=[0-9]+|'
+               r'JACOB_FOLLOWUP_((RAW|VQE|ALSA_CH[0-5])_LISTEN_(MEAN|PEAK)=[0-9]+|'
+               r'READY_AFTER_MS=[0-9]+|NO_LOCAL_VOLUME_GATE)')
+    try:
+        log = trial + '/controller.log'
+        raw = remote(ssh, f"if [ -f {log} ] && [ ! -L {log} ]; then grep -E '^({pattern})$' {log} || :; fi")
+        lines = [line for line in raw.splitlines() if re.fullmatch(pattern, line)]
+        if lines:
+            write(folder / 'phases.txt', ('\n'.join(lines) + '\n').encode())
+            print('\n'.join(lines))
+    except (OSError, SystemExit, subprocess.TimeoutExpired):
+        print('Диагностика этапов недоступна.')
