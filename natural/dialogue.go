@@ -1,0 +1,256 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+var (
+	errFinish   = errors.New("end by owner")
+	errCloud    = errors.New("cloud disconnected")
+	errCapture  = errors.New("capture")
+	errRelease  = errors.New("release")
+	errPlayback = errors.New("playback")
+	errMuted    = errors.New("mute")
+)
+
+type engine struct {
+	mic     func(context.Context, bool) (capture, error)
+	speaker func(context.Context) (player, error)
+	connect func(context.Context) (link, error)
+	allowed func() bool
+	notice  func(string)
+	memory  MemoryHooks
+	session link
+}
+
+// One voice exchange at a time. Never replay a possibly accepted request after
+// losing the network. A lost idle connection can be replaced before sending PCM.
+func (e *engine) drop() {
+	if e.session != nil {
+		e.session.Close()
+		e.session = nil
+	}
+}
+func (e *engine) connectTurn(ctx context.Context) error {
+	if e.session != nil {
+		select {
+		case <-e.session.Events():
+			e.drop()
+		default:
+		}
+	}
+	if e.session != nil {
+		if e.session.Start(ctx) == nil {
+			return nil
+		}
+		e.drop()
+	}
+	link, err := e.connect(ctx)
+	if err != nil {
+		return errCloud
+	}
+	e.session = link
+	e.memory.restore(ctx, "")
+	if link.Start(ctx) != nil {
+		return errCloud
+	}
+	e.notice("CONNECTED")
+	return nil
+}
+
+// read from a paced live PCM pipe. The small preroll is flushed first.
+// A start or end marker never counts as a release or as a completed reply.
+func (e *engine) input(ctx context.Context, last time.Time) (err error) {
+	src, openErr := e.mic(ctx, !last.IsZero())
+	if openErr != nil {
+		return errCapture
+	}
+	defer func() {
+		if src.Release() != nil {
+			err = errRelease
+		} else {
+			e.notice("SOURCE_RELEASE_ACK")
+		}
+	}()
+	frames, seg, err := listen(ctx, src, last)
+	if errors.Is(err, errIdle) {
+		return errIdle
+	}
+	if err != nil {
+		return errCapture
+	}
+	if !e.allowed() {
+		return errMuted
+	}
+	if err = e.connectTurn(ctx); err != nil {
+		return err
+	}
+	e.notice("QUESTION")
+	for i := range frames {
+		if !e.allowed() {
+			return errMuted
+		}
+		if e.session.Send(ctx, &frames[i]) != nil {
+			return errCloud
+		}
+	}
+	for {
+		if !e.allowed() {
+			return errMuted
+		}
+		f, readErr := src.ReadFrame(ctx)
+		if readErr != nil {
+			return errCapture
+		}
+		if !e.allowed() {
+			return errMuted
+		}
+		if e.session.Send(ctx, &f) != nil {
+			return errCloud
+		}
+		if seg.feed(&f) {
+			if e.session.Stop(ctx) != nil {
+				return errCloud
+			}
+			if seg.heard {
+				e.notice("END_PAUSE")
+			} else {
+				e.notice("END_FALLBACK")
+			}
+			return nil
+		}
+		if seg.elapsed%time.Second == 0 {
+			e.notice("PULSE")
+		}
+	}
+}
+
+func (e *engine) reply(ctx context.Context) (time.Time, error) {
+	var zero time.Time
+	var out player
+	defer func() {
+		if out != nil {
+			out.Abort()
+		}
+	}()
+	var decoder audioDecoder
+	var question string
+	var answer strings.Builder
+	var speaking, played bool
+	// Per-event network inactivity, independent of how many turns were taken.
+	watchdog := time.NewTimer(45 * time.Second)
+	defer watchdog.Stop()
+	progress := time.Now()
+	for {
+		select {
+		case <-ctx.Done():
+			return zero, ctx.Err()
+		case <-watchdog.C:
+			return zero, errCloud
+		case ev, ok := <-e.session.Events():
+			if !ok {
+				return zero, errCloud
+			}
+			if !e.allowed() {
+				return zero, errMuted
+			}
+			if ev.audio != nil {
+				if !speaking {
+					return zero, errCloud
+				}
+				raw, err := decoder.Decode(ev.audio)
+				if err != nil {
+					return zero, errCloud
+				}
+				if out == nil {
+					out, err = e.speaker(ctx)
+					if err != nil {
+						return zero, errPlayback
+					}
+				}
+				if out.Write(raw) != nil {
+					return zero, errPlayback
+				}
+				played = true
+			} else if ev.Type == "stt" && strings.TrimSpace(ev.Text) != "" {
+				if finishCommand(ev.Text) {
+					return zero, errFinish
+				}
+				question = ev.Text
+				e.notice("RECOGNIZED")
+			} else if ev.Type == "tts" {
+				switch ev.State {
+				case "start":
+					if speaking {
+						return zero, errCloud
+					}
+					speaking = true
+					e.notice("SPEAKING")
+				case "sentence_start":
+					if e.memory.Backend != nil && answer.Len()+len(ev.Text) <= 65536 {
+						answer.WriteString(ev.Text)
+					}
+				case "stop":
+					if !played || question == "" || !speaking {
+						return zero, errCloud
+					}
+					if out.Drain() != nil {
+						return zero, errPlayback
+					}
+					when := time.Now()
+					if !e.allowed() {
+						return zero, errMuted
+					}
+					e.notice("PLAYBACK_DRAINED")
+					e.memory.complete(ctx, Exchange{when, question, answer.String()})
+					return when, nil
+				}
+			} else {
+				continue
+			}
+			watchdog.Reset(45 * time.Second)
+			if time.Since(progress) > time.Second {
+				progress = time.Now()
+				e.notice("PULSE")
+			}
+		}
+	}
+}
+
+func (e *engine) conversation(ctx context.Context) (int, error) {
+	defer e.drop()
+	var previous time.Time
+	completed := 0
+	for {
+		if err := ctx.Err(); err != nil {
+			return completed, err
+		}
+		if !e.allowed() {
+			return completed, errMuted
+		}
+		e.notice(fmt.Sprintf("TURN_%d", completed+1))
+		err := e.input(ctx, previous)
+		if err == errIdle {
+			e.notice("IDLE")
+			return completed, nil
+		}
+		if err != nil {
+			return completed, err
+		}
+		when, err := e.reply(ctx)
+		if err == errFinish {
+			e.notice("FINISH_COMMAND")
+			return completed, nil
+		}
+		if err != nil {
+			return completed, err
+		}
+		previous = when
+		completed++
+		e.notice(fmt.Sprintf("COMPLETED_%d", completed))
+	}
+}

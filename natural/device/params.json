@@ -1,0 +1,20 @@
+{
+  "profile": "mini2-natural",
+  "derived_from": "312b0c2b5aa7455d5058a118c32a9347ac62c954d94d1e946443602223444d14",
+  "wake_model": "alisa",
+  "followup_from_drain_ms": 30000,
+  "pause_ms": 1200,
+  "fallback_only_without_classified_speech_ms": 7200,
+  "maximum_conversation_turns": null,
+  "frame_ms": 60,
+  "listen_mode": "manual",
+  "stop_command": "Джейкоб, закончили",
+  "input": "16 kHz mono S16LE",
+  "output": "48 kHz stereo S16LE",
+  "memory_backend": null,
+  "credentials": "separate owner provisioned private file",
+  "capture_warmup_frames": 16,
+  "go_memory_limit": "24MiB",
+  "speech_shape": {"adjacent": 0.42, "pitch": 0.55},
+  "absolute_volume_gate": false
+}

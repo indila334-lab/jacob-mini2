@@ -1,0 +1,272 @@
+#!/usr/bin/env python3
+"""Mini 2 Natural. Owner-authorized local SSH only. No external downloads."""
+import argparse
+import base64
+import gzip
+import io
+import os
+import secrets
+import shlex
+import subprocess
+import tarfile
+import time
+import ipaddress
+from urllib.parse import urlsplit
+
+# VERIFY_R5
+
+# TERMUX
+
+HOME = Path.home()
+BASE = '/data/opt/jacob-natural'
+RELEASE = @RELEASE@
+V = BASE + '/versions/' + RELEASE
+PINNED = @PINNED@
+PINS = @PINS@
+PAYLOAD_SHA = @PAYLOAD_SHA@
+PACKED = b"""@PACKED@"""
+
+
+def baseline():
+    # A recovered Natural phone kit is self-contained even without a prior R5 tree.
+    here = Path(__file__).resolve().parent
+    if (here/'PHONE.sha256').is_file() and Path(__file__).name=='install.py':
+        names=[*PINS,'SHA256SUMS','outcome.json','verification','MANIFEST.sha256','install.py']
+        check(all(regular(here/n) for n in names),'backup_files')
+        data={n:(here/n).read_bytes() for n in names}
+        check(manifest(data)==(here/'PHONE.sha256').read_bytes(),'phone_manifest')
+        check(digest(data['SHA256SUMS'])==RELEASE,'backup_version')
+        return data['pcm-output-armhf']
+    folder = HOME / 'jacob-working/r5' / ('baseline-' + PINNED['run'])
+    info = verify_r5(folder)
+    check(info['manifest'] == PINNED['manifest_sha256'] and info['result'] == PINNED['result_sha256'], 'R5_pin')
+    # Preserve the accepted bytes without moving them. Recheck before any new installation.
+    for path in folder.rglob('*'):
+        path.chmod(0o500 if path.is_dir() else 0o400)
+    folder.chmod(0o500)
+    print('R5_PINNED=' + info['run'], flush=True)
+    return (folder / 'bin/pcm-output-armhf').read_bytes()
+
+
+def kit(pcm):
+    raw = base64.b64decode(PACKED)
+    check(digest(raw)==PAYLOAD_SHA,'package')
+    with tarfile.open(fileobj=io.BytesIO(raw),mode='r:gz') as archive:
+        files={entry.name:archive.extractfile(entry).read() for entry in archive if entry.isfile()}
+    files['pcm-output-armhf']=pcm
+    check({n:digest(b) for n,b in files.items()}==PINS,'components')
+    files['SHA256SUMS']=manifest(files)
+    check(digest(files['SHA256SUMS'])==RELEASE,'release')
+    return files
+
+
+def verify_command(rollback=False):
+    commands = []
+    for name, value in {**PINS,'SHA256SUMS':RELEASE}.items():
+        if rollback and name not in ('manager.sh','common.sh'):
+            continue
+        commands.append(f'[ -f {name} ] && [ ! -L {name} ] && [ "$(sha256sum {name} | cut -d " " -f1)" = {value} ] || exit 22')
+    return '\n'.join(commands)
+
+
+def install(ssh,files):
+    needed = sum((len(data)+4095)//4096*4 for data in files.values())
+    state=remote(ssh,f"""
+case "$(uname -m)" in armv7*|armv8*|aarch64) ;; *) exit 20;; esac
+for cmd in awk gzip tar setsid nohup pidof cmp sha256sum; do command -v "$cmd" >/dev/null; done
+for dir in {BASE} {BASE}/versions {BASE}/saved; do
+ [ ! -L "$dir" ] || exit 21
+ [ -d "$dir" ] || mkdir "$dir"
+done
+[ ! -L {V} ] || exit 21
+if [ -d {V} ]; then
+ cd {V}
+ {verify_command()}
+ echo REUSE
+else
+ free=$(df -k /data/opt | awk 'END {{print $(NF-2)}}')
+ if [ "$free" -lt {needed} ]; then echo "JACOB_FLASH_KIB=available_${{free}}_required_{needed}"; exit 24; fi
+ echo NEW
+fi""")
+    check(state in ('REUSE','NEW'),'unexpected_status')
+    if state=='NEW':
+        temp=BASE+'/versions/.incoming-'+secrets.token_hex(12)
+        remote(ssh,f"""
+mkdir {temp}
+trap 'rm -rf {temp}' EXIT
+cd {temp}
+tar -xf -
+{verify_command()}
+for f in *.sh; do sh -n "$f"; done
+# Verify support for shared-inode snapshots while stock is still running.
+ln SHA256SUMS .link-test && rm .link-test || exit 26
+chmod 500 capture pcm-output-armhf *.sh
+chmod 400 *.gz *.sha256 params.json SHA256SUMS
+[ -x capture ] && [ -x pcm-output-armhf ] || exit 23
+mkdir {BASE}/.publishing || exit 25
+trap 'rmdir {BASE}/.publishing; rm -rf {temp}' EXIT
+[ ! -e {V} ] && [ ! -L {V} ] || exit 25
+mv {temp} {V}
+cd {V}
+{verify_command()}
+chmod 500 {V}
+""", stream(files))
+    print('NATURAL_' + state + '=' + RELEASE, flush=True)
+
+
+def manage(ssh,action,run='',secret=b''):
+    check(action in ('trial','enable','rollback','start'),'unknown_action')
+    check(not run or re.fullmatch('[a-f0-9]{24}',run),'run')
+    verify=verify_command(rollback=action=='rollback')
+    return remote(ssh,f'cd {V}\n{verify}\nsh ./manager.sh {action} {RELEASE} {run}',secret)
+
+
+def progress(ssh, run):
+    d='/dev/shm/jacob-natural.'+run
+    snap=BASE+'/saved/'+run
+    return remote(ssh,f"""
+d={d}
+if [ -d {snap} ]; then
+ echo SAVED
+ cat {snap}/outcome.json
+ cat {snap}/verification
+ sha256sum {snap}/MANIFEST.sha256 | cut -d ' ' -f1
+elif [ -f "$d/exit" ] || [ -f "$d/guardian-result" ]; then
+ echo ENDED
+ for name in state go-exit restore guardian-result exit; do
+  if [ -f "$d/$name" ]; then echo "$name=$(cat "$d/$name")"; fi
+ done
+ grep -E '^JACOB_(ERROR|MEMORY_KIB)=[a-zA-Z0-9_]+$' "$d/control.log" || :
+elif [ -d "$d" ]; then
+ echo ACTIVE
+ cat "$d/prompt" 2>/dev/null || :
+ cat "$d/state" 2>/dev/null || :
+else echo MISSING; fi""")
+
+
+def save_phone(files,run,lines):
+    check(len(lines)==4 and lines[2]=='mode=trial go=0 stock=confirmed','trial_receipt')
+    outcome=json.loads(lines[1])
+    check(outcome['run']==run and outcome['release']==RELEASE and outcome['turns']>0
+          and outcome['end'] in ('FINISH_COMMAND','IDLE'),'result')
+    copy={**files,'outcome.json':(lines[1]+'\n').encode(),'verification':(lines[2]+'\n').encode()}
+    check(digest(manifest(copy))==lines[3],'snapshot_manifest')
+    dest=HOME/'jacob-working/natural'/('baseline-'+run)
+    copy['MANIFEST.sha256']=manifest(copy)
+    copy['install.py']=Path(__file__).read_bytes()
+    copy['PHONE.sha256']=manifest(copy)
+    if dest.exists():
+        check(not dest.is_symlink() and all(regular(dest/n) and (dest/n).read_bytes()==b
+              for n,b in copy.items()),'existing_backup_mismatch')
+    else:
+        dest.parent.mkdir(parents=True,mode=0o700,exist_ok=True)
+        tmp=dest.parent/('.saving-'+secrets.token_hex(8))
+        tmp.mkdir(mode=0o700)
+        for name,data in copy.items():
+            (tmp/name).write_bytes(data)
+            check((tmp/name).read_bytes()==data,'backup_read')
+        tmp.rename(dest)
+    print(f"NATURAL_TRIAL_SAVED turns={outcome['turns']} end={outcome['end']} STOCK_RESTORE=confirmed")
+    print(f"ARCHIVE={dest} MANIFEST={lines[3]}")
+
+
+def monitor(ssh,run,files):
+    seen=None
+    last=''
+    while True:
+        lines=progress(ssh,run).splitlines()
+        check(lines,'no_status')
+        if lines[0]=='SAVED':
+            save_phone(files,run,lines)
+            return
+        if lines[0]!='ACTIVE':
+            raise SystemExit('\n'.join(lines))
+        if len(lines)>1:
+            m=re.fullmatch(r'([0-9]+) (ARMED|READY)',lines[1])
+            if m and m[1]!=seen:
+                seen=m[1]
+                print('Первый вопрос с «Алиса».' if m[2]=='ARMED' else
+                      'Следующий вопрос без обращения. Для выхода скажите «Джейкоб, закончили» или помолчите 30 секунд.',flush=True)
+            if lines[-1]!=last and re.fullmatch(r'(COMPLETED_[0-9]+|QUESTION|SPEAKING|IDLE|FINISH_COMMAND|OFFLINE)',lines[-1]):
+                print(lines[-1],flush=True)
+            last=lines[-1]
+        time.sleep(0.35)
+
+
+def main():
+    os.umask(0o077)
+    parser=argparse.ArgumentParser(description=__doc__)
+    modes=parser.add_mutually_exclusive_group(required=True)
+    for name in ['setup','trial','status','rollback']:
+        modes.add_argument('--'+name,action='store_true')
+    for name in ['resume','enable','start']:
+        modes.add_argument('--'+name,metavar='ID')
+    parser.add_argument('--host')
+    args=parser.parse_args()
+    ssh=connection(args.host)
+    if args.rollback:
+        print(manage(ssh,'rollback'))
+        return
+    if args.status:
+        print(remote(ssh,f"""if [ -f {BASE}/enabled ]; then echo BOOT=enabled; fi
+if pidof maind >/dev/null && pidof quasar_launcher2 >/dev/null; then echo STOCK=running; fi
+if [ -f {BASE}/active ]; then
+ id=$(cat {BASE}/active)
+ case "$id" in ''|*[!0-9a-f]*) exit 2;; esac
+ echo RUN=$id
+ d=/dev/shm/jacob-natural.$id
+ if [ -f "$d/exit" ]; then echo "ENDED=$(cat "$d/exit")"
+ elif [ -f "$d/guardian-result" ]; then echo "GUARDIAN=$(cat "$d/guardian-result")"
+ elif [ -f "$d/agent.owner" ]; then cat "$d/state" 2>/dev/null || :
+ fi
+fi"""))
+        return
+    run=args.resume or args.enable or args.start or secrets.token_hex(12)
+    check(re.fullmatch('[a-f0-9]{24}',run),'invalid_id')
+    files=kit(baseline())
+    if not args.resume:
+        secret=config()
+        install(ssh,files)
+    if not (args.enable or args.start):
+        if not args.resume:
+            print('ID='+run+'  При потере связи используйте --resume '+run,flush=True)
+            print(manage(ssh,'trial',run,secret),flush=True)
+        try:
+            monitor(ssh,run,files)
+        except KeyboardInterrupt:
+            print(manage(ssh,'rollback'))
+            return
+        if not args.setup:return
+        answer=input('Если ответы слышны и Алиса вернулась, включить Джейкоба после загрузки и сохранить доступ XiaoZhi на колонке? [да/нет] ').strip().lower()
+        if answer not in ('да','yes'):
+            print('Автозагрузка не включена. Архив сохранён, штатная Алиса работает.')
+            return
+    result = manage(ssh,'start' if args.start else 'enable',run,secret)
+    if result=='BOOT_UNAVAILABLE':
+        print('Автозагрузка не подтверждена. Запускаю до перезагрузки без записи ключей во flash.')
+        result=manage(ssh,'start',run,secret)
+    print(result,flush=True)
+    ready = remote(ssh,f"""
+n=0
+while [ "$n" -lt 55 ]; do
+ active=$(cat {BASE}/active 2>/dev/null || :)
+ case "$active" in ''|*[!0-9a-f]*) exit 2;; esac
+ if [ "$active" != "{run}" ]; then
+  d=/dev/shm/jacob-natural.$active
+  if [ -f "$d/exit" ]; then echo SERVICE_ENDED; cat "$d/restore" 2>/dev/null || :; exit 0; fi
+  if grep -q ' ARMED$' "$d/prompt" 2>/dev/null; then echo "SERVICE_ARMED=$active"; exit 0; fi
+ fi
+ sleep 1
+ n=$((n+1))
+done
+echo SERVICE_NOT_CONFIRMED""")
+    print(ready,flush=True)
+    if not ready.startswith('SERVICE_ARMED='):
+        raise SystemExit('Запуск не подтверждён. Проверьте --status, для возврата Алисы используйте --rollback.')
+
+
+if __name__=='__main__':
+    try: main()
+    except (OSError,ValueError,TypeError,KeyError,subprocess.TimeoutExpired) as exc:
+        reason=str(exc) if type(exc) is ValueError and re.fullmatch('[a-zA-Z0-9_]+',str(exc)) else type(exc).__name__
+        sys.exit('NATURAL_ERROR='+reason)
