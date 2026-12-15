@@ -1,0 +1,46 @@
+"""Read-only receipt checker. Test inventory data do not denote a new device trial."""
+import json
+import unittest
+
+from recovery.verify_natural_receipt import NATURAL, compare
+
+
+class Receipt(unittest.TestCase):
+    def setUp(self):
+        self.original=NATURAL.parent/'recovery/baselines/voice-5'
+        info=json.loads((self.original/'receipt.json').read_text())
+        self.fields={'profile':'voice','result':info['result_sha256'],
+                     'manifest':info['snapshot_manifest_sha256'],
+                     'phone':info['phone_manifest_sha256'],'files':info['phone_files']}
+
+    def test_compare_to_recorded_manifests(self):
+        for name,expected in compare(**self.fields).items():
+            self.assertEqual(expected,(self.original/name).read_bytes())
+
+    def test_cannot_substitute_fit_for_voice_or_a_different_result(self):
+        for key,value in [('profile','fit'),('profile','ready'),('manifest','0'*64),
+                          ('phone','0'*64),('result','0'*64),('files',21),('result','wrong')]:
+            with self.subTest(key=key),self.assertRaises(ValueError):
+                compare(**{**self.fields,key:value})
+
+    def test_fit_layout_with_synthetic_hashes_only(self):
+        import hashlib
+        info=json.loads((NATURAL/'fit-release.json').read_text())
+        def digest(data):
+            return hashlib.sha256(data).hexdigest()
+        def roll(entries):
+            ctx=hashlib.sha256()
+            for name in sorted(entries):
+                ctx.update(entries[name].encode()+b'  '+name.encode()+b'\n')
+            return ctx.hexdigest()
+        dummy=digest(b'offline unit test, no device data')
+        hashes=dict(info['sha256'])
+        hashes.update({'SHA256SUMS':info['release'],'outcome.json':dummy,
+                       'verification':digest(b'mode=trial go=0 stock=confirmed\n')})
+        manifest=roll(hashes)
+        hashes.update({'MANIFEST.sha256':manifest,'install.py':info['installer_sha256']})
+        phone=roll(hashes)
+        self.assertEqual(len(hashes)+1,21)
+        compared=compare('fit',dummy,manifest,phone,21)
+        self.assertIn(b'  capture.diff.gz\n',compared['MANIFEST.sha256'])
+        self.assertIn(b'  voice-agent.gz\n',compared['PHONE.sha256'])
