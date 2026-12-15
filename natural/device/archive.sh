@@ -42,4 +42,5 @@ cd "$base/saved"
 mv "$tmp" "$out"
 trap - EXIT
 chmod 500 "$out"
+sync || fail archive_sync
 sha "$out/MANIFEST.sha256" > "$d/archived"

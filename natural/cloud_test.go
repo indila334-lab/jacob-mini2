@@ -21,7 +21,7 @@ func TestRealWireCodecAndSession(t *testing.T) {
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
-	stream, err := dial(ctx, credentials{"ws" + strings.TrimPrefix(server.URL, "http"), "fixture", "device", "client"})
+	stream, err := dial(ctx, credentials{URL: "ws" + strings.TrimPrefix(server.URL, "http"), Token: "fixture", MAC: "device", UUID: "client"})
 	if err != nil {
 		t.Fatal(err)
 	}

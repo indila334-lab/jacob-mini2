@@ -18,6 +18,8 @@ from urllib.parse import urlsplit
 
 # TERMUX
 
+# HOME_SETUP
+
 HOME = Path.home()
 BASE = '/data/opt/jacob-natural'
 RELEASE = @RELEASE@
@@ -113,7 +115,7 @@ def install(ssh,files):
     compact=needed-((len(files[player])+4095)//4096)*4
     state=remote(ssh,f"""
 case "$(uname -m)" in armv7*|armv8*|aarch64) ;; *) exit 20;; esac
-for cmd in awk gzip tar setsid nohup pidof cmp sha256sum; do command -v "$cmd" >/dev/null; done
+for cmd in awk gzip tar setsid nohup pidof cmp sha256sum sync; do command -v "$cmd" >/dev/null; done
 for dir in {BASE} {BASE}/versions {BASE}/saved; do
  [ ! -L "$dir" ] || exit 21
  [ -d "$dir" ] || mkdir "$dir"
@@ -161,6 +163,7 @@ mv {temp} {V}
 cd {V}
 {verify_command()}
 chmod 500 {V}
+sync
 """, stream(upload))
     print('NATURAL_' + state + '=' + RELEASE, flush=True)
 
@@ -194,6 +197,7 @@ elif [ -d "$d" ]; then
  cat "$d/button" 2>/dev/null || :
  cat "$d/cue" 2>/dev/null || :
  cat "$d/delay" 2>/dev/null || :
+ cat "$d/actions" 2>/dev/null || :
  cat "$d/diagnostic" 2>/dev/null || :
  cat "$d/state" 2>/dev/null || :
 else echo MISSING; fi""")
@@ -218,13 +222,20 @@ def save_phone(files,run,lines):
         tmp=dest.parent/('.saving-'+secrets.token_hex(8))
         tmp.mkdir(mode=0o700)
         for name,data in copy.items():
-            (tmp/name).write_bytes(data)
+            with (tmp/name).open('xb') as f:
+                f.write(data)
+                f.flush()
+                os.fsync(f.fileno())
             check((tmp/name).read_bytes()==data,'backup_read')
         for n in copy:
             (tmp/n).chmod(0o400)
         tmp.chmod(0o500)
+        sync_dir(tmp)
         tmp.rename(dest)
+        sync_dir(dest.parent)
     print(f"JACOB_TRIGGER={outcome['trigger']} {outcome.get('cue','')} {outcome.get('first_frame','')} {outcome.get('probe','')}")
+    verified=[key for key,bit in zip(('LAMP_ON','LAMP_OFF','BACKLIGHT_ON','BACKLIGHT_OFF'),outcome['light_changes']) if bit=='1']
+    print("YANDEX_CHANGES="+(','.join(verified) or 'none')+" OTHER="+str(outcome['extra_changes']))
     print(f"NATURAL_TRIAL_SAVED turns={outcome['turns']} end={outcome['end']} STOCK_RESTORE=confirmed")
     print(f"ARCHIVE={dest} MANIFEST={lines[3]}")
 
@@ -233,6 +244,7 @@ def monitor(ssh,run,files):
     seen=None
     last=''
     diagnostic=False
+    last_action=0
     while True:
         lines=progress(ssh,run).splitlines()
         check(lines,'no_status')
@@ -260,6 +272,18 @@ def monitor(ssh,run,files):
                     if re.fullmatch(r'BOUNDARY_TG006_BLOCKED peak=-?[0-9.]+ required_gt=[0-9.]+',item) and 'ARMED' in lines:
                         print(item,flush=True)
                         diagnostic=True
+            for item in lines[1:]:
+                action=re.fullmatch(r'ACTION ([0-9]+) ((?:(?:LAMP|BACKLIGHT|OTHER)_(?:ON|OFF)|VOLUME|ALARM)_[A-Z_]+)',item)
+                if action and int(action[1])>last_action:
+                    last_action=int(action[1])
+                    label=action[2]
+                    explanation=''
+                    if label.endswith('_ALREADY'): explanation=' Устройство уже в этом состоянии.'
+                    if label.endswith('_PARTIAL'): explanation=' Подтверждение получено не от всех устройств.'
+                    if label.endswith('_AUTH'): explanation=' Проверьте разрешение Яндекса через --home.'
+                    if label.endswith('_UNBOUND'): explanation=' Свет не выбран. Настройте --home.'
+                    if label.endswith('_VERIFIED') and not label.startswith('VOLUME'): explanation=' Яндекс подтвердил состояние.'
+                    print(label+explanation,flush=True)
             if lines[-1]!=last and re.fullmatch(r'(COMPLETED_[0-9]+|QUESTION|SPEAKING|IDLE|FINISH_COMMAND|OFFLINE)',lines[-1]):
                 print(lines[-1],flush=True)
             last=lines[-1]
@@ -270,12 +294,24 @@ def main():
     os.umask(0o077)
     parser=argparse.ArgumentParser(description=__doc__)
     modes=parser.add_mutually_exclusive_group(required=True)
-    for name in ['install','trial','status','rollback']:
+    for name in ['install','trial','status','rollback','home','forget-home']:
         modes.add_argument('--'+name,action='store_true')
-    for name in ['resume','enable','start']:
+    for name in ['resume']:
         modes.add_argument('--'+name,metavar='ID')
     parser.add_argument('--host')
     args=parser.parse_args()
+    if args.home:
+        setup_home(HOME)
+        return
+    if args.forget_home:
+        path=home_path(HOME)
+        if path.exists():
+            if path.parent.is_symlink() or path.is_symlink():
+                raise ValueError('private_path')
+            path.unlink()
+            sync_dir(path.parent)
+        print('Локальное разрешение удалено. Устройства и настройки Яндекса сохранены. Для отзыва токена используйте Яндекс ID.')
+        return
     ssh=connection(args.host)
     if args.rollback:
         print(manage(ssh,'rollback'))
@@ -293,11 +329,12 @@ if [ -f {BASE}/active ]; then
  elif [ -f "$d/agent.owner" ]; then
   cat "$d/state" 2>/dev/null || :
   cat "$d/button" 2>/dev/null || :
+  cat "$d/actions" 2>/dev/null || :
   if grep -q '^ARMED$' "$d/state" 2>/dev/null; then cat "$d/diagnostic" 2>/dev/null || :; fi
  fi
 fi"""))
         return
-    run=args.resume or args.enable or args.start or secrets.token_hex(12)
+    run=args.resume or secrets.token_hex(12)
     check(re.fullmatch('[a-f0-9]{24}',run),'invalid_id')
     files=kit(baseline())
     if args.install:
@@ -305,44 +342,26 @@ fi"""))
         print('INSTALLED_ONLY=1  Голосовой тест не запущен. Настройки автозапуска не менялись.')
         return
     if not args.resume:
-        secret=config()
-    if not (args.enable or args.start):
+        owner=json.loads(config())
+        home=trial_home(HOME)
+        if home:
+            owner['home']=home
+        secret=json.dumps(owner,ensure_ascii=False,separators=(',',':')).encode()
+        check(len(secret)<=8192,'owner_file_size')
+        print('Прервать пробу — Ctrl+C. Подождите подтверждения возврата Алисы.',flush=True)
+        print('ID='+run+'  При потере связи используйте --resume '+run,flush=True)
+    try:
         if not args.resume:
-            print('Прервать пробу — Ctrl+C. Подождите подтверждения возврата Алисы.',flush=True)
-            print('ID='+run+'  При потере связи используйте --resume '+run,flush=True)
             print(manage(ssh,'trial',run,secret),flush=True)
-        try:
-            monitor(ssh,run,files)
-        except KeyboardInterrupt:
-            print(manage(ssh,'rollback'))
-            return
-        return
-    result = manage(ssh,'start' if args.start else 'enable',run,secret)
-    if result=='BOOT_UNAVAILABLE':
-        print('Автозагрузка не подтверждена. Запускаю до перезагрузки без записи ключей во flash.')
-        result=manage(ssh,'start',run,secret)
-    print(result,flush=True)
-    ready = remote(ssh,f"""
-n=0
-while [ "$n" -lt 55 ]; do
- active=$(cat {BASE}/active 2>/dev/null || :)
- case "$active" in ''|*[!0-9a-f]*) exit 2;; esac
- if [ "$active" != "{run}" ]; then
-  d=/dev/shm/jacob-natural.$active
-  if [ -f "$d/exit" ]; then echo SERVICE_ENDED; cat "$d/restore" 2>/dev/null || :; exit 0; fi
-  if grep -q ' ARMED$' "$d/prompt" 2>/dev/null; then echo "SERVICE_ARMED=$active"; exit 0; fi
- fi
- sleep 1
- n=$((n+1))
-done
-echo SERVICE_NOT_CONFIRMED""")
-    print(ready,flush=True)
-    if not ready.startswith('SERVICE_ARMED='):
-        raise SystemExit('Запуск не подтверждён. Проверьте --status, для возврата Алисы используйте --rollback.')
+        monitor(ssh,run,files)
+    except KeyboardInterrupt:
+        print(manage(ssh,'rollback'))
 
 
 if __name__=='__main__':
     try: main()
-    except (OSError,ValueError,TypeError,KeyError,subprocess.TimeoutExpired) as exc:
+    except (KeyboardInterrupt,EOFError):
+        sys.exit('Отменено. Для возврата к штатному режиму используйте --rollback.')
+    except (OSError,ValueError,TypeError,KeyError,AttributeError,subprocess.TimeoutExpired) as exc:
         reason=str(exc) if type(exc) is ValueError and re.fullmatch('[a-zA-Z0-9_]+',str(exc)) else type(exc).__name__
         sys.exit('NATURAL_ERROR='+reason)

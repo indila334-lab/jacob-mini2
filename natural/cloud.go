@@ -16,7 +16,10 @@ import (
 	opus "github.com/skrashevich/go-opus"
 )
 
-type credentials struct{ URL, Token, MAC, UUID string }
+type credentials struct {
+	URL, Token, MAC, UUID string
+	Home                  *homeConfig
+}
 
 func loadCredentials(path string) (credentials, error) {
 	var c credentials
@@ -30,7 +33,7 @@ func loadCredentials(path string) (credentials, error) {
 		return c, bad
 	}
 	u, e := url.Parse(c.URL)
-	if e != nil || u.Scheme != "wss" || u.Hostname() == "" || u.User != nil || c.Token == "" || c.MAC == "" || c.UUID == "" {
+	if (c.Home != nil && !c.Home.valid()) || e != nil || u.Scheme != "wss" || u.Hostname() == "" || u.User != nil || c.Token == "" || c.MAC == "" || c.UUID == "" {
 		return c, bad
 	}
 	return c, nil
@@ -38,7 +41,8 @@ func loadCredentials(path string) (credentials, error) {
 
 type event struct {
 	Type, State, Text string
-	Session           string `json:"session_id"`
+	Session           string      `json:"session_id"`
+	RPC               *rpcRequest `json:"payload"`
 	audio             []byte
 }
 type link interface {
@@ -96,7 +100,7 @@ func dial(ctx context.Context, auth credentials) (link, error) {
 			w.Close()
 		}
 	}()
-	e = w.json(c, map[string]any{"type": "hello", "version": 1, "transport": "websocket",
+	e = w.json(c, map[string]any{"type": "hello", "version": 1, "transport": "websocket", "features": map[string]bool{"mcp": true},
 		"audio_params": map[string]any{"format": "opus", "sample_rate": 16000, "channels": 1, "frame_duration": 60}})
 	if e != nil {
 		return nil, e
@@ -129,7 +133,18 @@ func (w *wire) pump(ctx context.Context) {
 		} else if json.Unmarshal(b, &ev) != nil {
 			return
 		}
+		if ev.Session != "" && ev.Session != w.id {
+			continue
+		}
 		switch ev.Type {
+		case "mcp":
+			forward, e := w.discover(ctx, ev)
+			if e != nil {
+				return
+			}
+			if !forward {
+				continue
+			}
 		case "goodbye", "alert", "error", "hello":
 			return
 		case "stt", "tts":

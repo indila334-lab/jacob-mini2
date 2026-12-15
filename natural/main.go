@@ -17,15 +17,18 @@ import (
 // Receipts are private, small, and separate from optional diagnostics. No PCM,
 // STT, generated speech, account identifiers or credentials go into them.
 type outcome struct {
-	Run      string `json:"run"`
-	Release  string `json:"release"`
-	Turns    int    `json:"turns"`
-	Reason   string `json:"end"`
-	Finished string `json:"finished_utc"`
-	Trigger  string `json:"trigger"`
-	Cue      string `json:"cue"`
-	Frame    string `json:"first_frame"`
-	Probe    string `json:"probe"`
+	Run          string `json:"run"`
+	Release      string `json:"release"`
+	Turns        int    `json:"turns"`
+	Reason       string `json:"end"`
+	Finished     string `json:"finished_utc"`
+	Trigger      string `json:"trigger"`
+	Cue          string `json:"cue"`
+	Frame        string `json:"first_frame"`
+	Probe        string `json:"probe"`
+	LightChanges string `json:"light_changes"`
+	ExtraChanges int    `json:"extra_changes"`
+	Volume       bool   `json:"volume"`
 }
 
 func atomicFile(path string, data []byte) error {
@@ -42,6 +45,10 @@ type progress struct {
 	end               string
 	trigger           string
 	cue, delay, probe string
+	light             [4]bool
+	extra             int
+	volume            bool
+	actions           []string
 }
 
 func (p *progress) notice(event string) {
@@ -54,6 +61,32 @@ func (p *progress) notice(event string) {
 	}
 	if event == "ARMED" {
 		p.trigger, p.end, p.cue, p.delay, p.probe = "", "", "", "", ""
+		p.light = [4]bool{}
+		p.extra = 0
+		p.volume = false
+		p.actions = nil
+	}
+	if strings.HasPrefix(event, "LAMP_") || strings.HasPrefix(event, "BACKLIGHT_") || strings.HasPrefix(event, "OTHER_") || strings.HasPrefix(event, "VOLUME_") || strings.HasPrefix(event, "ALARM_") {
+		switch event {
+		case "LAMP_ON_VERIFIED":
+			p.light[0] = true
+		case "LAMP_OFF_VERIFIED":
+			p.light[1] = true
+		case "BACKLIGHT_ON_VERIFIED":
+			p.light[2] = true
+		case "BACKLIGHT_OFF_VERIFIED":
+			p.light[3] = true
+		case "OTHER_ON_VERIFIED", "OTHER_OFF_VERIFIED":
+			p.extra++
+		case "VOLUME_VERIFIED":
+			p.volume = true
+		}
+		p.actions = append(p.actions, fmt.Sprintf("ACTION %d %s", p.serial, event))
+		if len(p.actions) > 8 {
+			p.actions = p.actions[1:]
+		}
+		_ = atomicFile(filepath.Join(p.dir, "actions"), []byte(strings.Join(p.actions, "\n")+"\n"))
+		return
 	}
 	switch event {
 	case "CUE_LED", "CUE_TERMINAL", "CUE_NOTES":
@@ -98,7 +131,13 @@ func (p *progress) save(run, release string, turns int) error {
 	if p.end == "" || turns < 1 || (p.trigger != "NAME" && p.trigger != "BUTTON") {
 		return errors.New("incomplete")
 	}
-	b, e := json.Marshal(outcome{run, release, turns, p.end, time.Now().UTC().Format(time.RFC3339), p.trigger, p.cue, p.delay, p.probe})
+	bits := []byte("0000")
+	for i, v := range p.light {
+		if v {
+			bits[i] = '1'
+		}
+	}
+	b, e := json.Marshal(outcome{Run: run, Release: release, Turns: turns, Reason: p.end, Finished: time.Now().UTC().Format(time.RFC3339), Trigger: p.trigger, Cue: p.cue, Frame: p.delay, Probe: p.probe, LightChanges: string(bits), ExtraChanges: p.extra, Volume: p.volume})
 	if e != nil {
 		return e
 	}
@@ -115,6 +154,20 @@ func execute(ctx context.Context, dir, run, release string, trial bool) int {
 		mic: d.openMic, speaker: d.openPlayer, allowed: unmuted, notice: p.notice,
 		connect: func(ctx context.Context) (link, error) { return dial(ctx, cfg) },
 		memory:  MemoryHooks{Identity: Identity{Agent: "mini2-red"}},
+	}
+	home := homeClient(cfg.Home, unmuted)
+	volume := &mixer{run: runAmixer}
+	padCtx, padCancel := context.WithCancel(ctx)
+	defer padCancel()
+	go volume.watchPad(padCtx, p.notice)
+	e.local = func(c context.Context, text string) string {
+		if !unmuted() || c.Err() != nil {
+			return ""
+		}
+		if s := volume.control(c, text, p.notice); s != "" {
+			return s
+		}
+		return home.control(c, text, p.notice)
 	}
 	e.wake = e.awaitName
 	e.question = d.openQuestion

@@ -96,5 +96,6 @@ restore_stock() {
  return 1
 }
 valid_outcome() {
- grep -Eq "^\\{\"run\":\"$2\",\"release\":\"$3\",\"turns\":[1-9][0-9]*,\"end\":\"(IDLE|FINISH_COMMAND)\",\"finished_utc\":\"[0-9TZ:-]+\",\"trigger\":\"(NAME|BUTTON)\",\"cue\":\"(CUE_NOTES|CUE_LED|CUE_TERMINAL)?\",\"first_frame\":\"(FIRST_FRAME_MS=[0-9]+)?\",\"probe\":\"(PROBE_MATCH|PROBE_OTHER)?\"\\}$" "$1"
+ [ "$(awk 'END {print NR}' "$1")" = 1 ] || return 1
+ grep -Eq "^\\{\"run\":\"$2\",\"release\":\"$3\",\"turns\":[1-9][0-9]*,\"end\":\"(IDLE|FINISH_COMMAND)\",\"finished_utc\":\"[0-9TZ:-]+\",\"trigger\":\"(NAME|BUTTON)\",\"cue\":\"(CUE_NOTES|CUE_LED|CUE_TERMINAL)?\",\"first_frame\":\"(FIRST_FRAME_MS=[0-9]+)?\",\"probe\":\"(PROBE_MATCH|PROBE_OTHER)?\",\"light_changes\":\"[01]{4}\",\"extra_changes\":[0-9]+,\"volume\":(true|false)\\}$" "$1"
 }

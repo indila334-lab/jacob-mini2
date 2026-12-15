@@ -8,6 +8,13 @@ release=$2
 valid_id "$release" 64 || fail release
 v=$base/versions/$release
 case "$action" in rollback|stop) ;; *) verified || fail digest;; esac
+# Service-capable builds need separate owner acceptance. This checksum-pinned
+# trial has no activation path even when a successful voice receipt exists.
+case "$action" in
+ start|enable|supervise)
+  grep -q '^  "service_activation": "permitted"[,]*$' "$v/params.json" || fail trial_only
+  ;;
+esac
 approved() {
  trial=$1
  valid_id "$trial" 24 || return 1

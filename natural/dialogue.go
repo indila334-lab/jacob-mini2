@@ -9,6 +9,7 @@ import (
 )
 
 var (
+	errLocal    = errors.New("command handled locally")
 	errFinish   = errors.New("end by owner")
 	errCloud    = errors.New("cloud disconnected")
 	errCapture  = errors.New("capture")
@@ -18,6 +19,7 @@ var (
 )
 
 type engine struct {
+	local      func(context.Context, string) string
 	question   func(context.Context, bool) (capture, error)
 	checkFirst bool
 	wake       func(context.Context) error
@@ -150,7 +152,8 @@ func (e *engine) reply(ctx context.Context) (time.Time, error) {
 		}
 	}()
 	var decoder audioDecoder
-	var question string
+	var question, receipt string
+	var consulted, suppressed bool
 	var answer strings.Builder
 	var speaking, played bool
 	// Per-event network inactivity, independent of how many turns were taken.
@@ -170,9 +173,25 @@ func (e *engine) reply(ctx context.Context) (time.Time, error) {
 			if !e.allowed() {
 				return zero, errMuted
 			}
+			if ev.Type == "mcp" {
+				if responder, ok := e.session.(localReporter); ok {
+					sent, err := responder.report(ctx, ev, receipt)
+					if err != nil {
+						return zero, errCloud
+					}
+					consulted = consulted || sent
+				}
+				continue
+			}
 			if ev.audio != nil {
 				if !speaking {
 					return zero, errCloud
+				}
+				// Without a tool result the assistant has no evidence for a spoken
+				// confirmation. Silence only that command's unsolicited speech.
+				if receipt != "" && (!consulted || suppressed) {
+					suppressed = true
+					continue
 				}
 				raw, err := decoder.Decode(ev.audio)
 				if err != nil {
@@ -189,6 +208,9 @@ func (e *engine) reply(ctx context.Context) (time.Time, error) {
 				}
 				played = true
 			} else if ev.Type == "stt" && strings.TrimSpace(ev.Text) != "" {
+				if question != "" || played || suppressed {
+					continue
+				}
 				if e.checkFirst {
 					e.checkFirst = false
 					if probeMatches(ev.Text) {
@@ -202,6 +224,9 @@ func (e *engine) reply(ctx context.Context) (time.Time, error) {
 				}
 				question = ev.Text
 				e.notice("RECOGNIZED")
+				if e.local != nil {
+					receipt = e.local(ctx, question)
+				}
 			} else if ev.Type == "tts" {
 				switch ev.State {
 				case "start":
@@ -215,6 +240,9 @@ func (e *engine) reply(ctx context.Context) (time.Time, error) {
 						answer.WriteString(ev.Text)
 					}
 				case "stop":
+					if receipt != "" && !played {
+						return time.Now(), errLocal
+					}
 					if !played || question == "" || !speaking {
 						return zero, errCloud
 					}
@@ -267,6 +295,11 @@ func (e *engine) conversation(ctx context.Context) (int, error) {
 			return completed, err
 		}
 		when, err := e.reply(ctx)
+		if err == errLocal {
+			e.notice("LOCAL_COMPLETED")
+			previous = when
+			continue
+		}
 		if err == errFinish {
 			e.notice("FINISH_COMMAND")
 			return completed, nil

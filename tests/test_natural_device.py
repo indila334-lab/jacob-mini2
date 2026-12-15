@@ -21,7 +21,7 @@ if [ "$1" = serve ]; then
  while :; do sleep 0.3; done
 fi
 sleep 0.6
-printf '{"run":"%s","release":"%s","turns":18,"end":"IDLE","finished_utc":"2026-01-01T00:00:00Z","trigger":"NAME","cue":"CUE_NOTES","first_frame":"FIRST_FRAME_MS=33","probe":"PROBE_MATCH"}\\n' "$3" "$4" > "$d/outcome.json"
+printf '{"run":"%s","release":"%s","turns":18,"end":"IDLE","finished_utc":"2026-01-01T00:00:00Z","trigger":"NAME","cue":"CUE_NOTES","first_frame":"FIRST_FRAME_MS=33","probe":"PROBE_MATCH","light_changes":"1010","extra_changes":2,"volume":false}\\n' "$3" "$4" > "$d/outcome.json"
 '''
 
 class NaturalDevice(unittest.TestCase):
@@ -59,6 +59,10 @@ esac''')
                'etc/init.d/rcS':f'for i in {root}/etc/init.d/S??*; do "$i" start; done'}.items():
             (root/path).write_text(value)
         files={p.name:p.read_bytes() for p in (HERE/'device').iterdir() if p.suffix in ('.sh','.json')}
+        # Exercise the historical service-only paths in a separate simulated
+        # service build. Never enable them in the candidate or its installer.
+        if self._testMethodName in ('test_trial_and_boot_rollback','test_no_init_contract_stays_reversible','test_incomplete_trial_cannot_enable'):
+            files['params.json']=files['params.json'].replace(b'"service_activation": "locked"',b'"service_activation": "permitted"')
         for name in files:
             if not name.endswith('.sh'):continue
             for src,dst in [('/data/opt','data/opt'),('/dev/shm','shm'),('/etc/init.d','etc/init.d'),
@@ -106,6 +110,16 @@ esac''')
         self.assertTrue((snap/'agent.gz').samefile(Path(a['V'])/'agent.gz'))
         self.assertFalse((snap/'client.json').exists())
         self.assertFalse((self.root/'shm/jacob-independent-capture.lock').exists())
+
+    def test_candidate_has_no_service_even_after_voice(self):
+        self.trial()
+        self.assertEqual(json.loads(self.files['params.json'])['service_activation'],'locked')
+        for name in ('start','enable'):
+            with self.assertRaises(SystemExit):
+                self.app['manage'](self.ssh,name,self.id,b'{}')
+        self.assertFalse((self.root/'etc/init.d/S99zzjacob').exists())
+        self.assertFalse((self.base/'client.json').exists())
+        self.assertTrue((self.root/'running').exists())
 
     def test_trial_and_boot_rollback(self):
         self.trial()

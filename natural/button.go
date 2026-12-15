@@ -43,13 +43,22 @@ func (b actionButton) close() {
 
 // The last eight bytes of struct input_event have the same layout on
 // armhf (16 bytes) and amd64 (24 bytes).
-func isTalk(data []byte, size int) bool {
+func keyPresses(data []byte, size int) []uint16 {
 	if (size != 16 && size != 24) || len(data)%size != 0 {
-		return false
+		return nil
 	}
+	var keys []uint16
 	for n := size; n <= len(data); n += size {
 		v := data[n-8 : n]
-		if binary.LittleEndian.Uint16(v) == 1 && binary.LittleEndian.Uint16(v[2:]) == 582 && binary.LittleEndian.Uint32(v[4:]) == 1 {
+		if binary.LittleEndian.Uint16(v) == 1 && binary.LittleEndian.Uint32(v[4:]) == 1 {
+			keys = append(keys, binary.LittleEndian.Uint16(v[2:]))
+		}
+	}
+	return keys
+}
+func isTalk(data []byte, size int) bool {
+	for _, key := range keyPresses(data, size) {
+		if key == 582 {
 			return true
 		}
 	}
