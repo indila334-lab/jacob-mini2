@@ -94,13 +94,20 @@ pub fn play(m: &Model, first: bool) -> Result<(), i32> {
 
 // Use only the green channels known to this model. Do not select a trigger,
 // change the hardware mute indication, touch the clock, or create sysfs files.
-pub struct ReadyLight(Vec<(String, String)>);
+pub struct ReadyLight(Vec<(String, String, String)>);
 impl ReadyLight {
     pub fn show() -> Option<Self> {
+        Self::at("/sys/class/leds", super::unmuted)
+    }
+
+    fn at(dir: &str, allowed: impl Fn() -> bool) -> Option<Self> {
         use pulsar_core::sysfs::{read_file, write_file};
         let mut saved = Vec::new();
         for n in 1..=6 {
-            let root = format!("/sys/class/leds/mini2:green:ring{n}");
+            if !allowed() {
+                break;
+            }
+            let root = format!("{dir}/mini2:green:ring{n}");
             if read_file(&format!("{root}/trigger")).is_some_and(|s| !s.contains("[none]")) {
                 continue;
             }
@@ -116,8 +123,13 @@ impl ReadyLight {
             if max == 0 || old.trim().parse::<u32>().is_err() {
                 continue;
             }
-            if write_file(&path, &format!("{}\n", (max / 3).max(1))) {
-                saved.push((path, old));
+            let level = (max / 3).max(1).to_string();
+            if level != old.trim() && write_file(&path, &format!("{level}\n")) {
+                if read_file(&path).is_some_and(|v| v.trim() == level) {
+                    saved.push((path, old, level));
+                } else {
+                    write_file(&path, &old);
+                }
             }
         }
         if saved.is_empty() {
@@ -130,14 +142,56 @@ impl ReadyLight {
 
 impl Drop for ReadyLight {
     fn drop(&mut self) {
-        for (p, value) in &self.0 {
-            pulsar_core::sysfs::write_file(p, value);
+        use pulsar_core::sysfs::{read_file, write_file};
+        for (p, value, level) in &self.0 {
+            // A later system indication owns any channel it changed.
+            if read_file(p).is_some_and(|v| v.trim() == level) {
+                write_file(p, value);
+            }
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn green_only_while_listening() {
+        use std::fs;
+        let dir = std::env::temp_dir().join(format!("jacob-ready-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let name = dir.to_str().unwrap();
+        for channel in [
+            "green:ring1",
+            "green:ring2",
+            "green:ring3",
+            "red:ring1",
+            "white:clock",
+        ] {
+            let path = dir.join(format!("mini2:{channel}"));
+            fs::create_dir(&path).unwrap();
+            fs::write(path.join("brightness"), "0\n").unwrap();
+            fs::write(path.join("max_brightness"), "9\n").unwrap();
+            let trigger = if channel == "green:ring3" {
+                "none [timer]"
+            } else {
+                "[none] timer"
+            };
+            fs::write(path.join("trigger"), trigger).unwrap();
+        }
+        let read = |c: &str| fs::read_to_string(dir.join(format!("mini2:{c}/brightness"))).unwrap();
+        assert!(super::ReadyLight::at(name, || false).is_none());
+        let light = super::ReadyLight::at(name, || true).unwrap();
+        assert_eq!(read("green:ring1"), "3\n");
+        assert_eq!(read("green:ring2"), "3\n");
+        for c in ["green:ring3", "red:ring1", "white:clock"] {
+            assert_eq!(read(c), "0\n");
+        }
+        fs::write(dir.join("mini2:green:ring2/brightness"), "5\n").unwrap();
+        drop(light);
+        assert_eq!(read("green:ring1"), "0\n");
+        assert_eq!(read("green:ring2"), "5\n");
+        fs::remove_dir_all(dir).unwrap();
+    }
     #[test]
     fn bounded_fixed_notes() {
         for (first, ms, peak) in [(true, 265, 2163), (false, 158, 1712)] {

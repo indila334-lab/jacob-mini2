@@ -78,14 +78,17 @@ func (f *frame) voiced() bool {
 }
 
 type segment struct {
-	active         bool
-	heard          bool
-	elapsed, quiet time.Duration
+	onset, voicedFor time.Duration
+	deferred         bool
+	active           bool
+	heard            bool
+	elapsed, quiet   time.Duration
 }
 
 func (s *segment) feed(f *frame) bool {
 	voice := f.voiced()
 	if voice {
+		s.voicedFor += packetDuration
 		s.active = true
 		s.heard = true
 		s.quiet = 0
@@ -120,6 +123,7 @@ func listen(ctx context.Context, src pcmReader, drained time.Time) ([]frame, seg
 	}
 	ring := make([]frame, preRoll)
 	next, count := 0, 0
+	cue, hasCue := src.(interface{ cuePlayed() bool })
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, seg, err
@@ -142,11 +146,22 @@ func listen(ctx context.Context, src pcmReader, drained time.Time) ([]frame, seg
 		if count < preRoll {
 			count++
 		}
+		// Only the two post-cue packets (120 ms) can defer a decision.
+		// They are already in the 600 ms ring, so even an overlapping
+		// first word travels untouched as soon as speech is detected.
+		if follow && count <= 2 && hasCue && cue.cuePlayed() && invitationTail(&f) {
+			seg.deferred = true
+			seg.onset += packetDuration
+			continue
+		}
 		// The first Rust source starts only after a real spotter event.
 		if !follow {
 			seg.active = true
 		}
 		seg.feed(&f)
+		if !seg.active {
+			seg.onset += packetDuration
+		}
 		if seg.active {
 			frames := make([]frame, 0, count)
 			for i := count; i > 0; i-- {

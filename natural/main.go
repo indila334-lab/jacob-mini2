@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"syscall"
@@ -59,6 +60,10 @@ type progress struct {
 	actions                      []string
 }
 
+// Timing and the keyword score are diagnostic only. No raw text, device
+// identifiers, audio or absolute loudness pass through this allowlist.
+var numericVoice = regexp.MustCompile(`^(INPUT_MS=[0-9]{1,12},[0-9]{1,12},[0-9]{1,12}|NAME_PEAK=-?[0-9]{1,4}\.[0-9]{2})$`)
+
 func (p *progress) notice(event string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -78,14 +83,19 @@ func (p *progress) notice(event string) {
 	}
 	// Short allowlist in private tmpfs so quick transitions survive phone
 	// polling. Never include event bodies, account IDs, device names or audio.
+	voice := numericVoice.MatchString(event)
 	switch event {
-	case "NAME", "BUTTON", "CUE_NOTES", "CUE_LED", "CUE_TERMINAL", "REINVITE",
+	case "RING_ON", "CUE_TAIL_HELD", "WAIT_CANCELLED", "SESSION_CHANGED", "WAIT_NEW_QUESTION", "CONTEXT_LIMIT_EXPLICIT", "NEW_SESSION_REPLIED",
+		"NAME", "BUTTON", "CUE_NOTES", "CUE_LED", "CUE_TERMINAL", "REINVITE",
 		"QUESTION", "END_PAUSE", "END_FALLBACK", "END_BUTTON", "RECOGNIZED",
 		"EMPTY_STT", "MISSING_STT", "EMPTY_REPLY", "SPEAKING", "PLAYBACK_DRAINED",
 		"LINK_REUSED", "CONNECT_FAILED", "START_FAILED", "SEND_FAILED", "STOP_FAILED",
 		"REPLY_TIMEOUT", "AUDIO_DECODE_FAILED", "AUDIO_OUT_OF_ORDER", "DUPLICATE_TTS_START",
 		"TOOL_WRITE_FAILED", "UNEXPECTED_IDLE_EVENT", "SOCKET_CLOSED",
 		"SERVER_ERROR", "SERVER_GOODBYE", "SERVER_NEW_HELLO", "PROBE_MATCH", "PROBE_OTHER":
+		voice = true
+	}
+	if voice {
 		p.voice = append(p.voice, fmt.Sprintf("VOICE %d %s", p.serial, event))
 		if len(p.voice) > 24 {
 			p.voice = p.voice[1:]
@@ -227,6 +237,12 @@ func execute(ctx context.Context, dir, run, release string, trial bool) int {
 	}
 	e.wake = e.awaitName
 	e.question = d.openQuestion
+	e.waitButton = func() waitPad {
+		if pad := findButton(); pad != noButton {
+			return pad
+		}
+		return nil
+	}
 	e.checkFirst = trial && cfg.Probe == nil
 	if cfg.Probe != nil {
 		e.probe = &memoryProbe{cfg: *cfg.Probe}
@@ -237,6 +253,7 @@ func execute(ctx context.Context, dir, run, release string, trial bool) int {
 		}
 		e.local = nil
 		e.recoverLink = false
+		e.waitButton = nil
 	}
 	for {
 		if !unmuted() {

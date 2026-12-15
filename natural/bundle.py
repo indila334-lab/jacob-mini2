@@ -26,6 +26,7 @@ def package(agent, capture, *, fixture=False):
     verifier = (RECOVERY / 'verify_r5.py').read_text().split("if __name__ == '__main__':")[0]
     receipt = json.loads((RECOVERY / 'baselines/r5/receipt.json').read_text())
     six = json.loads((RECOVERY / "baselines/natural-6/receipt.json").read_text())
+    voice_run = json.loads((RECOVERY / "baselines/voice-5/receipt.json").read_text())["run"]
     names = ('archive.sh','common.sh','controller.sh','guardian.sh','manager.sh','params.json')
     payload = {name:(HERE/'device'/name).read_bytes() for name in names}
     for name in payload:
@@ -57,7 +58,7 @@ def package(agent, capture, *, fixture=False):
     generated = (HERE / 'phone.in').read_text().replace('# VERIFY_R5',verifier).replace('# TERMUX',source)
     generated=generated.replace('# HOME_SETUP',(HERE/'home_setup.py').read_text())
     generated=generated.replace('# CHECK_SETUP',(HERE/'check_setup.py').read_text())
-    for name,value in [('RELEASE',release),('PINNED',receipt),('SIX',six),('PINS',pins),
+    for name,value in [('RELEASE',release),('PINNED',receipt),('SIX',six),('VOICE_RUN',voice_run),('PINS',pins),
                        ('PAYLOAD_SHA',hashlib.sha256(packed).hexdigest())]:
         generated=generated.replace('@'+name+'@',repr(value))
     generated=generated.replace('@PACKED@',base64.encodebytes(packed).decode())

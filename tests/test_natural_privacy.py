@@ -144,3 +144,43 @@ class LocalOnly(unittest.TestCase):
             self.assertIn('PHONE_COPY=full',out.getvalue())
             self.assertFalse((folder/'agent.gz').samefile(dest/'agent.gz'))
             self.assertEqual((dest/'agent.gz').read_bytes(),files['agent.gz'])
+
+    def test_quiet_rearm_feedback_and_no_reordered_session(self):
+        a=self.app
+        samples=iter([
+            'ACTIVE\n7 READY\nVOICE 3 NAME_PEAK=-6.70\nVOICE 4 BUTTON\nVOICE 5 RING_ON\nVOICE 6 CUE_NOTES\nREADY',
+            'ACTIVE\n7 READY\nVOICE 8 QUESTION\nVOICE 9 INPUT_MS=240,2820,1200\nVOICE 10 END_PAUSE\nEND_PAUSE',
+            'ACTIVE\n16 READY\nVOICE 11 REPLY_TIMEOUT\nVOICE 12 WAIT_NEW_QUESTION\nVOICE 13 RING_ON\n'
+            'VOICE 14 CUE_LED\nCUE_LED\nREADY',
+            'ACTIVE\n16 READY\nVOICE 17 SESSION_CHANGED\nVOICE 18 QUESTION\nVOICE 19 INPUT_MS=invalid\n'
+            'VOICE 20 RECOGNIZED\nSESSION 17 SESSION_CHANGED\nRECOGNIZED',
+            'ENDED\nrestore=confirmed'])
+        a['progress']=lambda *args: next(samples)
+        with redirect_stdout(io.StringIO()) as out, patch('time.sleep',lambda *_:None),self.assertRaisesRegex(SystemExit,'confirmed'):
+            a['monitor']([], '0'*24,{})
+        text=out.getvalue()
+        self.assertIn('NAME_PEAK=-6.70',text)
+        self.assertIn('начало 240 · отправлено 2820 · признаки речи 1200',text)
+        self.assertNotIn('invalid',text)
+        self.assertEqual(text.count('SESSION_CHANGED'),1)
+        self.assertLess(text.index('WAIT_NEW_QUESTION'),text.index('Зелёное кольцо, без звука.'))
+        self.assertLess(text.index('SESSION_CHANGED'),text.index('RECOGNIZED'))
+
+    def test_voice_player_read_only_without_old_trial(self):
+        a=self.app
+        saved=self.root/'jacob-working/natural'/('baseline-'+a['VOICE_RUN'])
+        saved.mkdir(parents=True)
+        pcm=saved/'pcm-output-armhf'
+        fixture=b'x'*875164
+        a['PINS']['pcm-output-armhf']=a['digest'](fixture)
+        pcm.write_bytes(fixture)
+        initial=pcm.stat()
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(a['baseline'](),fixture)
+        self.assertIn('VOICE_PLAYER_VERIFIED=1',out.getvalue())
+        self.assertEqual(initial.st_mode,pcm.stat().st_mode)
+        self.assertEqual(initial.st_mtime_ns,pcm.stat().st_mtime_ns)
+        self.assertEqual([pcm],list(saved.iterdir()))
+        pcm.write_bytes(b'z'*875164)
+        with self.assertRaises((ValueError,FileNotFoundError)):
+            a['baseline']()

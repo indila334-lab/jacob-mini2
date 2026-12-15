@@ -65,6 +65,13 @@ enum Mode {
     Local,
     First,
     Follow,
+    Retry,
+}
+
+impl Mode {
+    fn audible(self) -> bool {
+        matches!(self, Mode::First | Mode::Follow)
+    }
 }
 
 // One voice epoch per source, never a buffer of a previous epoch. 'voice'
@@ -127,7 +134,7 @@ async fn capture(
         let before = h.stats().captured_frames;
         // The working directory is private tmpfs for this run. An audio
         // conflict switches all remaining cues in the same run to visual.
-        if std::path::Path::new("indicator-only").exists() {
+        if !mode.audible() || std::path::Path::new("indicator-only").exists() {
             indicator = true;
         } else if cue::play(m, mode == Mode::First).is_err() || h.stats().captured_frames <= before
         {
@@ -172,8 +179,11 @@ async fn capture(
                         if warmup>0 {warmup-=1; continue;}
                         if let Some(t)=ready_at.take(){
                             let delay=t.elapsed().as_millis();
+                            // The ring follows the lifetime of this fresh question
+                            // source. Neither a retry nor a status update plays audio.
+                            light=cue::ReadyLight::show();
+                            if light.is_some(){eprintln!("RING_ON");}
                             if indicator {
-                                light=cue::ReadyLight::show();
                                 eprintln!("{}",if light.is_some(){"CUE_LED"}else{"CUE_TERMINAL"});
                             } else {
                                 eprintln!("CUE_NOTES");
@@ -182,7 +192,6 @@ async fn capture(
                             eprintln!("READY");
                         }
                         // This includes sample zero of the FIRST valid epoch.
-                        if total>=16000 && light.is_some() {light.take();}
                         submit(&tx,&mut total,&pcm)?;
                     }
                     _=>{}
@@ -190,6 +199,7 @@ async fn capture(
             }
         }
     }
+    drop(light);
     drop(disable);
     if h.stats().dropped_frames != 0 {
         return Err("capture dropped frames");
@@ -329,6 +339,8 @@ fn main() -> ExitCode {
         Mode::First
     } else if args == ["--follow"] {
         Mode::Follow
+    } else if args == ["--retry"] {
+        Mode::Retry
     } else {
         return ExitCode::from(2);
     };
@@ -418,6 +430,11 @@ mod tests {
             .unwrap()
             .is_ok()
         );
+    }
+    #[test]
+    fn failure_retry_cannot_play_notes() {
+        assert!(Mode::First.audible() && Mode::Follow.audible());
+        assert!(!Mode::Retry.audible() && !Mode::Local.audible());
     }
     #[test]
     fn exact_order() {

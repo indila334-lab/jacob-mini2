@@ -81,7 +81,14 @@ func TestVoiceRecoveryAfterTimeoutOrEmptyReply(t *testing.T) {
 					notice:      notice,
 					wake:        func(context.Context) error { wakes++; return nil },
 					local:       func(ctx context.Context, text string) string { return home.control(ctx, text, notice) },
-					question: func(_ context.Context, initial bool) (capture, error) {
+					question: func(_ context.Context, cue cueMode) (capture, error) {
+						initial := cue == firstCue
+						if opens == 1 && cue != quietRetry && tc.want != "LOCAL_COMPLETED" {
+							t.Fatal("unattended re-chime", cue)
+						}
+						if opens >= 2 && cue != nextCue {
+							t.Fatal("successful answers must restore the note", cue)
+						}
 						if !released || initial != (opens == 0) || opens > 3 {
 							t.Fatal("unexpected capture", events)
 						}

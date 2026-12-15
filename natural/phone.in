@@ -28,6 +28,7 @@ RELEASE = @RELEASE@
 V = BASE + '/versions/' + RELEASE
 PINNED = @PINNED@
 SIX = @SIX@
+VOICE_RUN = @VOICE_RUN@
 PINS = @PINS@
 PAYLOAD_SHA = @PAYLOAD_SHA@
 PACKED = b"""@PACKED@"""
@@ -139,6 +140,15 @@ def baseline():
         return saved_player(here)
     if kit_path().exists():
         return saved_player(kit_path())
+    # The independent Voice-5 copy also supplies this single immutable
+    # dependency. No replay or re-reading of its private outcome is required.
+    prior=HOME/'jacob-working/natural'/('baseline-'+VOICE_RUN)
+    player=prior/'pcm-output-armhf'
+    if (not prior.is_symlink() and regular(player) and player.stat().st_size==875164):
+        data=player.read_bytes()
+        if digest(data)==PINS['pcm-output-armhf']:
+            print('VOICE_PLAYER_VERIFIED=1',flush=True)
+            return data
     accepted=HOME/'jacob-working/natural'/('baseline-'+SIX['run'])
     if accepted.exists():
         player=verified_six(accepted)
@@ -274,7 +284,6 @@ elif [ -d "$d" ]; then
  cat "$d/voice" 2>/dev/null || :
  cat "$d/check-mode" 2>/dev/null || :
  cat "$d/check" 2>/dev/null || :
- cat "$d/session" 2>/dev/null || :
  cat "$d/cue" 2>/dev/null || :
  cat "$d/delay" 2>/dev/null || :
  cat "$d/actions" 2>/dev/null || :
@@ -305,20 +314,29 @@ def save_phone(files,run,lines):
     tag='JACOB_CHECK_SAVED' if is_check else 'NATURAL_TRIAL_SAVED'
     print(f"{tag} turns={outcome['turns']} end={outcome['end']} STOCK_RESTORE=confirmed")
     print(f"ARCHIVE={dest} MANIFEST={lines[3]}")
+    print('PHONE_COPY_VERIFIED files='+str(len(copy))+
+          ' result='+digest(copy['outcome.json'])+' phone='+digest(copy['PHONE.sha256']))
 
 
 VOICE_PHASES = {
     'NAME':'Сработало имя «Джейкоб».',
     'BUTTON':'Сработала средняя кнопка.',
     'REINVITE':'Повторяю сигнал готовности.',
-    'QUESTION':'Звук отправляется. После вопроса сделайте паузу. Если ввод не завершается, коснитесь средней кнопки.',
-    'END_PAUSE':'Ввод завершён. Жду XiaoZhi.',
-    'END_FALLBACK':'Сработало резервное завершение ввода.',
-    'END_BUTTON':'Ввод завершён средней кнопкой.',
-    'EMPTY_STT':'XiaoZhi вернул пустой текст. После сигнала задайте вопрос без имени.',
-    'MISSING_STT':'XiaoZhi завершил ответ без текста вопроса. После сигнала можно говорить.',
-    'EMPTY_REPLY':'Текст получен, озвучка не пришла. После сигнала можно говорить.',
-    'LINK_REUSED':'Продолжаю по тому же соединению.',
+    'WAIT_CANCELLED':'Ожидание остановлено кнопкой. Предыдущий звук не повторяю.',
+    'RING_ON':'Включено зелёное кольцо.',
+    'CUE_TAIL_HELD':'Первые отсчёты оставались в буфере из-за возможного эха.',
+    'QUESTION':'Отправляю звук. В конце сделайте паузу.',
+    'END_PAUSE':'Вопрос завершён. Жду XiaoZhi.',
+    'END_FALLBACK':'Ввод завершён. Жду XiaoZhi.',
+    'END_BUTTON':'Ввод завершён кнопкой. Жду XiaoZhi.',
+    'EMPTY_STT':'Облако вернуло пустой текст. Следующее приглашение будет без звука.',
+    'MISSING_STT':'Ответ завершился без текста вопроса. Следующее приглашение будет без звука.',
+    'EMPTY_REPLY':'Текст получен, озвучка не пришла. Следующее приглашение будет без звука.',
+    'WAIT_NEW_QUESTION':'Открою микрофон без сигнала. Предыдущий звук не повторяю.',
+    'SESSION_CHANGED':'Новая сессия XiaoZhi.',
+    'CONTEXT_LIMIT_EXPLICIT':'Сервер сообщил о пределе контекста.',
+    'NEW_SESSION_REPLIED':'Получен ответ в новом сеансе.',
+    'LINK_REUSED':'То же соединение.',
     'RECOGNIZED':'XiaoZhi вернул текст вопроса.',
     'PROBE_MATCH':'Первое слово «Сирень» распознано.',
     'SPEAKING':'Началось воспроизведение.',
@@ -342,11 +360,16 @@ VOICE_PHASES = {
 
 def report_voice(lines,last_voice):
     for line in lines:
-        m=re.fullmatch(r'VOICE ([0-9]+) ([A-Z_]+)',line)
+        m=re.fullmatch(r'VOICE ([0-9]+) ([A-Z_]+|INPUT_MS=[0-9]{1,12},[0-9]{1,12},[0-9]{1,12}|NAME_PEAK=-?[0-9]{1,4}\.[0-9]{2})',line)
         if not m or int(m[1])<=last_voice:
             continue
         last_voice=int(m[1])
-        if m[2] in VOICE_PHASES:
+        if m[2].startswith('INPUT_MS='):
+            onset,sent,shape=m[2][9:].split(',')
+            print(f'INPUT_MS начало {onset} · отправлено {sent} · признаки речи {shape}',flush=True)
+        elif m[2].startswith('NAME_PEAK='):
+            print(m[2],'  Оценка имени до кнопки.',flush=True)
+        elif m[2] in VOICE_PHASES:
             print(m[2],VOICE_PHASES[m[2]],flush=True)
     return last_voice
 
@@ -357,7 +380,6 @@ def monitor(ssh,run,files):
     last_voice=0
     level=None
     last_action=0
-    last_session=0
     while True:
         lines=progress(ssh,run).splitlines()
         check(lines,'no_status')
@@ -377,26 +399,18 @@ def monitor(ssh,run,files):
                     if 'CHECK_NATIVE' in lines or 'CHECK_BRIDGE' in lines:
                         print('Скажите «Джейкоб». После сигнала произнесите указанную выше тестовую фразу.',flush=True)
                     else:
-                        print('Скажите только «Джейкоб». После двух нот задайте любой простой вопрос, например «Сколько будет два плюс два?»',flush=True)
+                        print('Скажите «Джейкоб». После двух нот задайте вопрос. Для выхода — «Джейкоб, закончили» или 30 секунд тишины.',flush=True)
                     if 'BUTTON_AVAILABLE' in lines:
                         print('Если нет сигнала, коснитесь средней кнопки между − и +.',flush=True)
                     else:
                         print('BUTTON_UNAVAILABLE  Жду голосовое обращение.',flush=True)
                 else:
-                    if 'CUE_LED' in lines: print('Готовность показывает зелёное кольцо.',flush=True)
-                    if 'CUE_TERMINAL' in lines: print('Звук и кольцо недоступны. Следите за подсказкой.',flush=True)
                     if 'MEMORY_FIRST_CLOSED' in lines:
                         print('Первое соединение закрыто. Теперь без обращения — «'+ASK+'»',flush=True)
                     elif 'CHECK_NATIVE' not in lines and 'CHECK_BRIDGE' not in lines:
-                        print('Слушаю. Задайте вопрос без обращения. Для выхода — «Джейкоб, закончили» или 30 секунд тишины.',flush=True)
+                        hint=' Зелёное кольцо, без звука.' if 'CUE_LED' in lines else (' Без звука.' if 'CUE_TERMINAL' in lines else '')
+                        print('Слушаю.'+hint+' Говорите без имени.',flush=True)
             for item in lines[1:]:
-                session=re.fullmatch(r'SESSION ([0-9]+) (CONTEXT_LIMIT_EXPLICIT|WAIT_NEW_QUESTION|NEW_SESSION_REPLIED|SESSION_CHANGED)',item)
-                if session and int(session[1])>last_session:
-                    last_session=int(session[1])
-                    if session[2]=='WAIT_NEW_QUESTION':
-                        print('Жду новый вопрос после сигнала. Предыдущий не повторяю.',flush=True)
-                    else:
-                        print(session[2],flush=True)
                 volume=re.fullmatch(r'ACTION ([0-9]+) VOLUME_VERIFIED=([0-9]{1,3})',item)
                 if volume and int(volume[1])>last_action:
                     last_action=int(volume[1])

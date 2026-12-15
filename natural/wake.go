@@ -40,6 +40,7 @@ func (e *engine) localOnly(ctx context.Context, d spotter, pressed func() bool, 
 	}()
 	armed := false
 	best := float32(-1000)
+	peak := best
 	since := time.Now()
 	for {
 		if ctx.Err() != nil {
@@ -65,11 +66,15 @@ func (e *engine) localOnly(ctx context.Context, d spotter, pressed func() bool, 
 			e.notice("ARMED")
 		}
 		if pressed() {
+			if peak > -1000 {
+				e.notice(fmt.Sprintf("NAME_PEAK=%.2f", peak))
+			}
 			e.notice("BUTTON")
 			return nil
 		}
 		if value, ok := d.push(&f); ok {
 			best = max(best, value)
+			peak = max(peak, value)
 			if value > wakeLogit {
 				e.notice("NAME")
 				return nil

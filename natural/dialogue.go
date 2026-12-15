@@ -22,14 +22,28 @@ var (
 	errMuted        = errors.New("mute")
 )
 
+type cueMode string
+
+const (
+	firstCue   cueMode = "--first"
+	nextCue    cueMode = "--follow"
+	quietRetry cueMode = "--retry"
+)
+
+type waitPad interface {
+	pressed() bool
+	close()
+}
+
 type engine struct {
+	waitButton      func() waitPad
 	probe           *memoryProbe
 	recoverLink     bool
 	failure         string
 	emptyTail       bool
 	peer, limitPeer [32]byte
 	local           func(context.Context, string) string
-	question        func(context.Context, bool) (capture, error)
+	question        func(context.Context, cueMode) (capture, error)
 	checkFirst      bool
 	wake            func(context.Context) error
 	mic             func(context.Context, bool) (capture, error)
@@ -100,11 +114,11 @@ idle:
 
 // read from a paced live PCM pipe. The small preroll is flushed first.
 // A start or end marker never counts as a release or as a completed reply.
-func (e *engine) input(ctx context.Context, last time.Time) (err error) {
+func (e *engine) input(ctx context.Context, last time.Time, cue cueMode) (err error) {
 	var src capture
 	var openErr error
 	if e.question != nil {
-		src, openErr = e.question(ctx, last.IsZero())
+		src, openErr = e.question(ctx, cue)
 		if last.IsZero() {
 			last = time.Now()
 		}
@@ -122,6 +136,9 @@ func (e *engine) input(ctx context.Context, last time.Time) (err error) {
 		}
 	}()
 	frames, seg, err := listen(ctx, src, last)
+	if seg.deferred {
+		e.notice("CUE_TAIL_HELD")
+	}
 	if err == errCenter {
 		return errCenter
 	}
@@ -137,6 +154,10 @@ func (e *engine) input(ctx context.Context, last time.Time) (err error) {
 	if err = e.connectTurn(ctx); err != nil {
 		return err
 	}
+	sent := time.Duration(0)
+	metrics := func() {
+		e.notice(fmt.Sprintf("INPUT_MS=%d,%d,%d", seg.onset.Milliseconds(), sent.Milliseconds(), seg.voicedFor.Milliseconds()))
+	}
 	for i := range frames {
 		if !e.allowed() {
 			return errMuted
@@ -144,6 +165,7 @@ func (e *engine) input(ctx context.Context, last time.Time) (err error) {
 		if e.session.Send(ctx, &frames[i]) != nil {
 			return e.cloudFailure("SEND_FAILED")
 		}
+		sent += packetDuration
 		if i == 0 {
 			e.notice("QUESTION")
 		}
@@ -161,6 +183,7 @@ func (e *engine) input(ctx context.Context, last time.Time) (err error) {
 			if e.session.Stop(ctx) != nil {
 				return e.cloudFailure("STOP_FAILED")
 			}
+			metrics()
 			e.notice("END_BUTTON")
 			return nil
 		}
@@ -173,10 +196,12 @@ func (e *engine) input(ctx context.Context, last time.Time) (err error) {
 		if e.session.Send(ctx, &f) != nil {
 			return e.cloudFailure("SEND_FAILED")
 		}
+		sent += packetDuration
 		if seg.feed(&f) {
 			if e.session.Stop(ctx) != nil {
 				return e.cloudFailure("STOP_FAILED")
 			}
+			metrics()
 			if seg.heard {
 				e.notice("END_PAUSE")
 			} else {
@@ -206,11 +231,34 @@ func (e *engine) reply(ctx context.Context) (time.Time, error) {
 	// Per-event network inactivity, independent of how many turns were taken.
 	watchdog := time.NewTimer(45 * time.Second)
 	defer watchdog.Stop()
+	// A fresh key descriptor cannot consume the press that ended the input.
+	// Once STT or TTS arrives a tap cannot interrupt an action or an answer.
+	var pad waitPad
+	var taps <-chan time.Time
+	if e.waitButton != nil {
+		if pad = e.waitButton(); pad != nil {
+			defer pad.close()
+			tick := time.NewTicker(packetDuration)
+			defer tick.Stop()
+			taps = tick.C
+		}
+	}
 	progress := time.Now()
 	for {
 		select {
 		case <-ctx.Done():
 			return zero, ctx.Err()
+		case <-taps:
+			if !e.allowed() {
+				return zero, errMuted
+			}
+			if question != "" || emptySTT || speaking || played {
+				taps = nil
+				continue
+			}
+			if pad.pressed() && len(e.session.Events()) == 0 {
+				return time.Now(), errCenter
+			}
 		case <-watchdog.C:
 			if emptySTT && question == "" && !played {
 				e.emptyTail = true
@@ -365,6 +413,7 @@ func (e *engine) conversation(ctx context.Context) (int, error) {
 	defer e.drop()
 	var previous time.Time
 	completed := 0
+	cue := firstCue
 	for {
 		if err := ctx.Err(); err != nil {
 			return completed, err
@@ -378,7 +427,8 @@ func (e *engine) conversation(ctx context.Context) (int, error) {
 				return completed, err
 			}
 		}
-		err := e.input(ctx, previous)
+		err := e.input(ctx, previous, cue)
+		cue = nextCue
 		if err == errCenter {
 			// No audio was sent. The old source has returned its release receipt.
 			e.notice("REINVITE")
@@ -390,6 +440,7 @@ func (e *engine) conversation(ctx context.Context) (int, error) {
 			return completed, nil
 		}
 		if e.retryNext(ctx, err) {
+			cue = quietRetry
 			previous = time.Now()
 			continue
 		}
@@ -397,7 +448,16 @@ func (e *engine) conversation(ctx context.Context) (int, error) {
 			return completed, err
 		}
 		when, err := e.reply(ctx)
+		if err == errCenter {
+			// Close the old wire before a new acquisition so a late STT
+			// cannot be mistaken for the next command. No automatic replay.
+			e.drop()
+			e.notice("WAIT_CANCELLED")
+			previous = when
+			continue
+		}
 		if e.retryNext(ctx, err) {
+			cue = quietRetry
 			previous = time.Now()
 			continue
 		}
@@ -405,6 +465,11 @@ func (e *engine) conversation(ctx context.Context) (int, error) {
 		// exchange. Take fresh PCM, keeping the open WebSocket and wake state.
 		switch err {
 		case errNoSpeech, errNoTranscript, errNoAnswer, errLocal:
+			// No audio was heard. A new listening interval is still available,
+			// but an unattended failed attempt must not ring indefinitely.
+			if err != errLocal {
+				cue = quietRetry
+			}
 			switch err {
 			case errNoSpeech:
 				e.notice("EMPTY_STT")

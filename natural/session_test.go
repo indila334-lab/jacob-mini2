@@ -97,7 +97,8 @@ func TestFreshQuestionNoReplay(t *testing.T) {
 					notice:      func(s string) { markers = append(markers, s) },
 					allowed:     func() bool { return true },
 					wake:        func(context.Context) error { wakes++; return nil },
-					question: func(_ context.Context, first bool) (capture, error) {
+					question: func(_ context.Context, cue cueMode) (capture, error) {
+						first := cue == firstCue
 						questions++
 						if first != (questions == 1) {
 							t.Fatal("spurious wake")

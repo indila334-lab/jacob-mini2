@@ -211,7 +211,8 @@ func TestNamedConversation(t *testing.T) {
 						return wire, nil
 					},
 				}
-				e.question = func(ctx context.Context, first bool) (capture, error) {
+				e.question = func(ctx context.Context, cue cueMode) (capture, error) {
+					first := cue == firstCue
 					if first != (question == 0) || !release {
 						t.Fatal("incorrect source or missing ACK")
 					}

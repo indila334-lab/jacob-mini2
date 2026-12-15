@@ -55,7 +55,8 @@ func TestFirstPostCueWord(t *testing.T) {
 			allowed: func() bool { return true },
 			notice:  func(string) {},
 			connect: func(context.Context) (link, error) { return p, nil },
-			question: func(_ context.Context, initial bool) (capture, error) {
+			question: func(_ context.Context, cue cueMode) (capture, error) {
+				initial := cue == firstCue
 				if initial != first {
 					t.Fatal("first cue")
 				}
@@ -66,7 +67,11 @@ func TestFirstPostCueWord(t *testing.T) {
 		if !first {
 			anchor = time.Now()
 		}
-		if err := e.input(t.Context(), anchor); err != nil || !w.released {
+		mode := nextCue
+		if first {
+			mode = firstCue
+		}
+		if err := e.input(t.Context(), anchor, mode); err != nil || !w.released {
 			t.Fatal(err)
 		}
 		if len(p.seen) < len(frames) || !reflect.DeepEqual(frames, p.seen[:len(frames)]) {

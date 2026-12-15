@@ -129,7 +129,11 @@ func TestSilentThenNewQuestionOnSameWebSocket(t *testing.T) {
 		recoverLink: true, checkFirst: true, allowed: func() bool { return true },
 		notice: func(s string) { events = append(events, s) },
 		wake:   func(context.Context) error { wakes++; return nil },
-		question: func(c context.Context, first bool) (capture, error) {
+		question: func(c context.Context, cue cueMode) (capture, error) {
+			first := cue == firstCue
+			if opened == 1 && cue != quietRetry {
+				t.Fatal("empty recognition must rearm quietly")
+			}
 			if first != (opened == 0) || !released || opened >= 3 {
 				t.Fatal("unexpected capture", events)
 			}
@@ -222,10 +226,10 @@ func TestFirstWriteFailureDoesNotClaimQuestion(t *testing.T) {
 	var events []string
 	e := engine{allowed: func() bool { return true }, recoverLink: true, session: w,
 		notice: func(s string) { events = append(events, s) },
-		question: func(context.Context, bool) (capture, error) {
+		question: func(context.Context, cueMode) (capture, error) {
 			return &simulatedMic{frames: 2, released: &released}, nil
 		}}
-	err := e.input(t.Context(), time.Time{})
+	err := e.input(t.Context(), time.Time{}, firstCue)
 	if !e.retryNext(t.Context(), err) || !released || w.sent != 1 {
 		t.Fatal(err)
 	}
@@ -258,7 +262,8 @@ func TestCenterWhileWaitingAndDuringQuestion(t *testing.T) {
 			allowed: func() bool { return true },
 			notice:  func(s string) { events = append(events, s) },
 			wake:    func(context.Context) error { wakes++; return nil },
-			question: func(ctx context.Context, first bool) (capture, error) {
+			question: func(ctx context.Context, cue cueMode) (capture, error) {
+				first := cue == firstCue
 				if opens > 1 || first != (opens == 0) || !released || dials != 0 {
 					t.Fatal("bad re-invite", events)
 				}
@@ -284,7 +289,7 @@ func TestCenterWhileWaitingAndDuringQuestion(t *testing.T) {
 		}
 		if err != nil || turns != 0 || !released || wakes != 1 || opens != 2 || dials != 1 || w.sent != 1 || w.stops != 1 ||
 			!strings.Contains(trace, "SOURCE_RELEASE_ACK REINVITE") ||
-			!strings.HasSuffix(trace, "QUESTION END_BUTTON SOURCE_RELEASE_ACK FINISH_COMMAND") {
+			!strings.HasSuffix(trace, "QUESTION INPUT_MS=0,60,60 END_BUTTON SOURCE_RELEASE_ACK FINISH_COMMAND") {
 			t.Fatal(err, trace)
 		}
 	}

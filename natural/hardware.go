@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -59,7 +60,7 @@ func (w *markerWriter) Write(b []byte) (int, error) {
 	}
 	for _, line := range lines[:len(lines)-1] {
 		switch line {
-		case "PULSE", "READY", "CUE_NOTES", "CUE_LED", "CUE_TERMINAL":
+		case "PULSE", "READY", "CUE_NOTES", "CUE_LED", "CUE_TERMINAL", "RING_ON":
 			w.notice(line)
 		default:
 			if value, ok := strings.CutPrefix(line, "FIRST_FRAME_MS="); ok && len(value) <= 9 {
@@ -76,6 +77,7 @@ type mic struct {
 	cmd            *exec.Cmd
 	pcm, stop, ack *os.File
 	ready          bool
+	notes          atomic.Bool
 }
 
 func (d device) openMic(ctx context.Context, follow bool) (capture, error) {
@@ -89,12 +91,14 @@ func (d device) openMic(ctx context.Context, follow bool) (capture, error) {
 // A fresh, non-exclusive button descriptor per acquisition. A tap already
 // used to wake the device cannot be reused to finish the first utterance.
 type questionMic struct {
-	capture
+	*mic
 	key actionButton
 }
 
+func (q *questionMic) cuePlayed() bool { return q.notes.Load() }
+
 func (q *questionMic) ReadFrame(ctx context.Context) (frame, error) {
-	f, err := q.capture.ReadFrame(ctx)
+	f, err := q.mic.ReadFrame(ctx)
 	if err == nil && q.key.pressed() {
 		return frame{}, errCenter
 	}
@@ -103,21 +107,18 @@ func (q *questionMic) ReadFrame(ctx context.Context) (frame, error) {
 
 func (q *questionMic) Release() error {
 	q.key.close()
-	return q.capture.Release()
+	return q.mic.Release()
 }
 
-func (d device) openQuestion(ctx context.Context, first bool) (capture, error) {
-	arg := "--follow"
-	if first {
-		arg = "--first"
-	}
-	src, err := d.startMic(ctx, arg)
+func (d device) openQuestion(ctx context.Context, cue cueMode) (capture, error) {
+	src, err := d.startMic(ctx, string(cue))
 	if err != nil {
 		return nil, err
 	}
-	return &questionMic{capture: src, key: findButton()}, nil
+	return &questionMic{mic: src, key: findButton()}, nil
 }
-func (d device) startMic(ctx context.Context, arg string) (capture, error) {
+
+func (d device) startMic(ctx context.Context, arg string) (*mic, error) {
 	cmd := d.child(ctx, "capture", arg)
 	in, out, e := os.Pipe()
 	if e != nil {
@@ -140,14 +141,20 @@ func (d device) startMic(ctx context.Context, arg string) (capture, error) {
 	cmd.Stdin = control
 	cmd.Stdout = out
 	cmd.ExtraFiles = []*os.File{status}
-	cmd.Stderr = &markerWriter{notice: d.notice}
+	m := &mic{cmd: cmd, pcm: in, stop: stop, ack: ack, ready: true}
+	cmd.Stderr = &markerWriter{notice: func(line string) {
+		if line == "CUE_NOTES" {
+			m.notes.Store(true)
+		}
+		d.notice(line)
+	}}
 	if e = cmd.Start(); e != nil {
 		in.Close()
 		stop.Close()
 		ack.Close()
 		return nil, e
 	}
-	return &mic{cmd, in, stop, ack, true}, nil
+	return m, nil
 }
 
 func (m *mic) ReadFrame(ctx context.Context) (frame, error) {
