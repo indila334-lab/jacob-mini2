@@ -1,5 +1,7 @@
 # Jacob Ready · одна проба для красной Mini 2
 
+> Исторический выпуск. На красной Mini 2 эта установка остановилась с кодом 24. При наличии 2504 КиБ используйте [Jacob Fit](JACOB_FIT_INSTALL.md).
+
 [Коммит выпуска](https://github.com/indila334-lab/jacob-mini2/commit/c44a09924bc6facc75515a7dc6704084dc7cb7e9) · [Комплект](https://raw.githubusercontent.com/indila334-lab/jacob-mini2/c44a09924bc6facc75515a7dc6704084dc7cb7e9/natural/termux/Jacob-Ready.zip) · [Состав и SHA-256](../natural/ready-release.json) · [Прежняя рабочая Voice-5](../recovery/baselines/voice-5/)
 
 Voice-5 дала пять полных ответов при пробуждении кнопкой. Обе копии прежней версии проверены и сохранены. Эта проба проверяет пробуждение по имени, поведение после сигнала и управление светом. Других устройств, облачного голоса, прошивки и настроек автозапуска она не меняет.
