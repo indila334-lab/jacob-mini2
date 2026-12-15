@@ -109,7 +109,11 @@ func (e *engine) retryNext(ctx context.Context, err error) bool {
 	if err != errCloud || !e.recoverLink || ctx.Err() != nil || !e.allowed() {
 		return false
 	}
-	e.disconnected("SOCKET_CLOSED")
+	reason := e.failure
+	if reason == "" {
+		reason = "SOCKET_CLOSED"
+	}
+	e.disconnected(reason)
 	e.notice("WAIT_NEW_QUESTION")
 	return true
 }

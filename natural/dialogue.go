@@ -9,18 +9,23 @@ import (
 )
 
 var (
-	errLocal    = errors.New("command handled locally")
-	errFinish   = errors.New("end by owner")
-	errCloud    = errors.New("cloud disconnected")
-	errCapture  = errors.New("capture")
-	errRelease  = errors.New("release")
-	errPlayback = errors.New("playback")
-	errMuted    = errors.New("mute")
+	errNoSpeech     = errors.New("empty recognition")
+	errNoTranscript = errors.New("no transcription before end of reply")
+	errNoAnswer     = errors.New("no audio in reply")
+	errLocal        = errors.New("command handled locally")
+	errFinish       = errors.New("end by owner")
+	errCloud        = errors.New("cloud disconnected")
+	errCapture      = errors.New("capture")
+	errRelease      = errors.New("release")
+	errPlayback     = errors.New("playback")
+	errMuted        = errors.New("mute")
 )
 
 type engine struct {
 	probe           *memoryProbe
 	recoverLink     bool
+	failure         string
+	emptyTail       bool
 	peer, limitPeer [32]byte
 	local           func(context.Context, string) string
 	question        func(context.Context, bool) (capture, error)
@@ -43,29 +48,50 @@ func (e *engine) drop() {
 		e.session = nil
 	}
 }
+func (e *engine) cloudFailure(reason string) error {
+	e.failure = reason
+	return errCloud
+}
+
 func (e *engine) connectTurn(ctx context.Context) error {
-	if e.session != nil {
+	e.failure = ""
+	// A standalone blank STT may have a trailing empty TTS envelope. It cannot
+	// authorize any action or end the next turn. Drain only known idle markers.
+	tail := e.emptyTail
+	e.emptyTail = false
+idle:
+	for e.session != nil {
 		select {
-		case <-e.session.Events():
-			e.disconnected("SOCKET_CLOSED")
+		case ev, ok := <-e.session.Events():
+			if !ok {
+				e.disconnected("SOCKET_CLOSED")
+				break idle
+			}
+			if tail && ev.audio == nil && ((ev.Type == "stt" && strings.TrimSpace(ev.Text) == "") ||
+				(ev.Type == "tts" && (ev.State == "start" || ev.State == "stop"))) {
+				continue
+			}
+			e.disconnected("UNEXPECTED_IDLE_EVENT")
 		default:
+			break idle
 		}
 	}
 	if e.session != nil {
 		if e.session.Start(ctx) == nil {
+			e.notice("LINK_REUSED")
 			return nil
 		}
-		e.disconnected("SOCKET_CLOSED")
+		e.disconnected("START_FAILED")
 	}
 	link, err := e.connect(ctx)
 	if err != nil {
-		return errCloud
+		return e.cloudFailure("CONNECT_FAILED")
 	}
 	e.session = link
 	e.peerConnected()
 	e.memory.restore(ctx, "")
 	if link.Start(ctx) != nil {
-		return errCloud
+		return e.cloudFailure("START_FAILED")
 	}
 	e.notice("CONNECTED")
 	return nil
@@ -107,13 +133,15 @@ func (e *engine) input(ctx context.Context, last time.Time) (err error) {
 	if err = e.connectTurn(ctx); err != nil {
 		return err
 	}
-	e.notice("QUESTION")
 	for i := range frames {
 		if !e.allowed() {
 			return errMuted
 		}
 		if e.session.Send(ctx, &frames[i]) != nil {
-			return errCloud
+			return e.cloudFailure("SEND_FAILED")
+		}
+		if i == 0 {
+			e.notice("QUESTION")
 		}
 	}
 	for {
@@ -128,11 +156,11 @@ func (e *engine) input(ctx context.Context, last time.Time) (err error) {
 			return errMuted
 		}
 		if e.session.Send(ctx, &f) != nil {
-			return errCloud
+			return e.cloudFailure("SEND_FAILED")
 		}
 		if seg.feed(&f) {
 			if e.session.Stop(ctx) != nil {
-				return errCloud
+				return e.cloudFailure("STOP_FAILED")
 			}
 			if seg.heard {
 				e.notice("END_PAUSE")
@@ -159,7 +187,7 @@ func (e *engine) reply(ctx context.Context) (time.Time, error) {
 	var question, receipt string
 	var consulted, suppressed bool
 	var answer strings.Builder
-	var speaking, played bool
+	var speaking, played, emptySTT bool
 	// Per-event network inactivity, independent of how many turns were taken.
 	watchdog := time.NewTimer(45 * time.Second)
 	defer watchdog.Stop()
@@ -169,7 +197,11 @@ func (e *engine) reply(ctx context.Context) (time.Time, error) {
 		case <-ctx.Done():
 			return zero, ctx.Err()
 		case <-watchdog.C:
-			return zero, errCloud
+			if emptySTT && question == "" && !played {
+				e.emptyTail = true
+				return time.Now(), errNoSpeech
+			}
+			return zero, e.cloudFailure("REPLY_TIMEOUT")
 		case ev, ok := <-e.session.Events():
 			if !ok {
 				return zero, errCloud
@@ -189,7 +221,7 @@ func (e *engine) reply(ctx context.Context) (time.Time, error) {
 					}
 					sent, err := responder.report(ctx, ev, result)
 					if err != nil {
-						return zero, errCloud
+						return zero, e.cloudFailure("TOOL_WRITE_FAILED")
 					}
 					if reading && sent && e.probe != nil {
 						e.probe.shared = true
@@ -201,7 +233,7 @@ func (e *engine) reply(ctx context.Context) (time.Time, error) {
 			}
 			if ev.audio != nil {
 				if !speaking {
-					return zero, errCloud
+					return zero, e.cloudFailure("AUDIO_OUT_OF_ORDER")
 				}
 				// Without a tool result the assistant has no evidence for a spoken
 				// confirmation. Silence only that command's unsolicited speech.
@@ -211,7 +243,7 @@ func (e *engine) reply(ctx context.Context) (time.Time, error) {
 				}
 				raw, err := decoder.Decode(ev.audio)
 				if err != nil {
-					return zero, errCloud
+					return zero, e.cloudFailure("AUDIO_DECODE_FAILED")
 				}
 				if out == nil {
 					out, err = e.speaker(ctx)
@@ -222,8 +254,19 @@ func (e *engine) reply(ctx context.Context) (time.Time, error) {
 				if out.Write(raw) != nil {
 					return zero, errPlayback
 				}
+				if !played {
+					e.notice("SPEAKING")
+				}
 				played = true
-			} else if ev.Type == "stt" && strings.TrimSpace(ev.Text) != "" {
+			} else if ev.Type == "stt" && strings.TrimSpace(ev.Text) == "" {
+				if question == "" && !played {
+					emptySTT = true
+					// Some providers omit the empty start/stop envelope. Allow it to
+					// arrive for one existing pause interval. This never times a user.
+					watchdog.Reset(pause)
+				}
+				continue
+			} else if ev.Type == "stt" {
 				if question != "" || played || suppressed {
 					continue
 				}
@@ -246,11 +289,10 @@ func (e *engine) reply(ctx context.Context) (time.Time, error) {
 			} else if ev.Type == "tts" {
 				switch ev.State {
 				case "start":
-					if speaking {
-						return zero, errCloud
+					if speaking && played {
+						return zero, e.cloudFailure("DUPLICATE_TTS_START")
 					}
 					speaking = true
-					e.notice("SPEAKING")
 				case "sentence_start":
 					if (e.probe != nil || e.memory.consent()) && answer.Len()+len(ev.Text) < 65536 {
 						if answer.Len() > 0 {
@@ -262,17 +304,25 @@ func (e *engine) reply(ctx context.Context) (time.Time, error) {
 					if receipt != "" && !played {
 						return time.Now(), errLocal
 					}
-					if !played || question == "" || !speaking {
-						return zero, errCloud
-					}
-					if out.Drain() != nil {
-						return zero, errPlayback
+					if played {
+						if out.Drain() != nil {
+							return zero, errPlayback
+						}
+						e.notice("PLAYBACK_DRAINED")
 					}
 					when := time.Now()
 					if !e.allowed() {
 						return zero, errMuted
 					}
-					e.notice("PLAYBACK_DRAINED")
+					if question == "" {
+						if emptySTT {
+							return when, errNoSpeech
+						}
+						return when, errNoTranscript
+					}
+					if !played {
+						return when, errNoAnswer
+					}
 					if e.probe != nil {
 						e.checkMemory(question, answer.String())
 					} else {
@@ -283,7 +333,11 @@ func (e *engine) reply(ctx context.Context) (time.Time, error) {
 			} else {
 				continue
 			}
-			watchdog.Reset(45 * time.Second)
+			if emptySTT && question == "" && !played {
+				watchdog.Reset(pause)
+			} else {
+				watchdog.Reset(45 * time.Second)
+			}
 			if time.Since(progress) > time.Second {
 				progress = time.Now()
 				e.notice("PULSE")
@@ -326,8 +380,20 @@ func (e *engine) conversation(ctx context.Context) (int, error) {
 			previous = time.Now()
 			continue
 		}
-		if err == errLocal {
-			e.notice("LOCAL_COMPLETED")
+		// An empty recognition is a finished input, not a finished dialogue
+		// exchange. Take fresh PCM, keeping the open WebSocket and wake state.
+		switch err {
+		case errNoSpeech, errNoTranscript, errNoAnswer, errLocal:
+			switch err {
+			case errNoSpeech:
+				e.notice("EMPTY_STT")
+			case errNoTranscript:
+				e.notice("MISSING_STT")
+			case errNoAnswer:
+				e.notice("EMPTY_REPLY")
+			case errLocal:
+				e.notice("LOCAL_COMPLETED")
+			}
 			previous = when
 			continue
 		}
