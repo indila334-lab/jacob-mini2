@@ -258,6 +258,7 @@ if [ -d {snap} ]; then
  sha256sum {snap}/MANIFEST.sha256 | cut -d ' ' -f1
 elif [ -f "$d/exit" ] || [ -f "$d/guardian-result" ]; then
  echo ENDED
+ cat "$d/voice" 2>/dev/null || :
  for name in state go-exit restore guardian-result exit; do
   if [ -f "$d/$name" ]; then echo "$name=$(cat "$d/$name")"; fi
  done
@@ -266,6 +267,7 @@ elif [ -d "$d" ]; then
  echo ACTIVE
  cat "$d/prompt" 2>/dev/null || :
  cat "$d/button" 2>/dev/null || :
+ cat "$d/voice" 2>/dev/null || :
  cat "$d/check-mode" 2>/dev/null || :
  cat "$d/check" 2>/dev/null || :
  cat "$d/session" 2>/dev/null || :
@@ -301,10 +303,55 @@ def save_phone(files,run,lines):
     print(f"ARCHIVE={dest} MANIFEST={lines[3]}")
 
 
+VOICE_PHASES = {
+    'NAME':'Сработало имя «Джейкоб».',
+    'BUTTON':'Сработала средняя кнопка.',
+    'REINVITE':'Повторяю сигнал готовности.',
+    'QUESTION':'Звук отправляется. После вопроса сделайте паузу. Если ввод не завершается, коснитесь средней кнопки.',
+    'END_PAUSE':'Ввод завершён. Жду XiaoZhi.',
+    'END_FALLBACK':'Сработало резервное завершение ввода.',
+    'END_BUTTON':'Ввод завершён средней кнопкой.',
+    'EMPTY_STT':'XiaoZhi вернул пустой текст. После сигнала задайте вопрос без имени.',
+    'MISSING_STT':'XiaoZhi завершил ответ без текста вопроса. После сигнала можно говорить.',
+    'EMPTY_REPLY':'Текст получен, озвучка не пришла. После сигнала можно говорить.',
+    'LINK_REUSED':'Продолжаю по тому же соединению.',
+    'RECOGNIZED':'XiaoZhi вернул текст вопроса.',
+    'PROBE_MATCH':'Первое слово «Сирень» распознано.',
+    'SPEAKING':'Началось воспроизведение.',
+    'PLAYBACK_DRAINED':'Ответ воспроизведён.',
+    'SOCKET_CLOSED':'Соединение с XiaoZhi закрылось.',
+    'SERVER_GOODBYE':'XiaoZhi завершил сеанс.',
+    'SERVER_ERROR':'XiaoZhi сообщил об ошибке.',
+    'SERVER_NEW_HELLO':'Сервер начал другой сеанс.',
+    'CONNECT_FAILED':'Не удалось открыть соединение с XiaoZhi.',
+    'START_FAILED':'Не удалось открыть ввод в XiaoZhi.',
+    'SEND_FAILED':'Не удалось отправить аудиопакет.',
+    'STOP_FAILED':'Не удалось передать конец вопроса.',
+    'REPLY_TIMEOUT':'Время ожидания ответа XiaoZhi истекло.',
+    'AUDIO_OUT_OF_ORDER':'Звуковой пакет пришёл до начала ответа.',
+    'AUDIO_DECODE_FAILED':'Не удалось декодировать полученный звук.',
+    'DUPLICATE_TTS_START':'Получено повторное начало озвучки.',
+    'TOOL_WRITE_FAILED':'Не удалось отправить результат локальной команды.',
+    'UNEXPECTED_IDLE_EVENT':'Между вопросами пришло неожиданное сообщение.'
+}
+
+
+def report_voice(lines,last_voice):
+    for line in lines:
+        m=re.fullmatch(r'VOICE ([0-9]+) ([A-Z_]+)',line)
+        if not m or int(m[1])<=last_voice:
+            continue
+        last_voice=int(m[1])
+        if m[2] in VOICE_PHASES:
+            print(m[2],VOICE_PHASES[m[2]],flush=True)
+    return last_voice
+
+
 def monitor(ssh,run,files):
     seen=None
     last=''
-    diagnostic=False
+    last_voice=0
+    level=None
     last_action=0
     last_session=0
     while True:
@@ -313,17 +360,20 @@ def monitor(ssh,run,files):
         if lines[0]=='SAVED':
             save_phone(files,run,lines)
             return
+        last_voice=report_voice(lines,last_voice)
         if lines[0]!='ACTIVE':
-            raise SystemExit('\n'.join(lines))
+            raise SystemExit('\n'.join(line for line in lines if not line.startswith('VOICE ')))
         if len(lines)>1:
             m=re.fullmatch(r'([0-9]+) (ARMED|READY)',lines[1])
-            if m and m[1]!=seen:
+            # A single poll can span the prompt and the start of transmission.
+            # Never invite a second question while the first one is in flight.
+            if m and m[1]!=seen and int(m[1])>=last_voice:
                 seen=m[1]
                 if m[2]=='ARMED':
                     if 'CHECK_NATIVE' in lines or 'CHECK_BRIDGE' in lines:
                         print('Скажите «Джейкоб». После сигнала произнесите указанную выше тестовую фразу.',flush=True)
                     else:
-                        print('Скажите только «Джейкоб». Сразу после двух нот произнесите «Сирень. Какое слово я сказала первым?»',flush=True)
+                        print('Скажите только «Джейкоб». После двух нот задайте любой простой вопрос, например «Сколько будет два плюс два?»',flush=True)
                     if 'BUTTON_AVAILABLE' in lines:
                         print('Если нет сигнала, коснитесь средней кнопки между − и +.',flush=True)
                     else:
@@ -334,20 +384,21 @@ def monitor(ssh,run,files):
                     if 'MEMORY_FIRST_CLOSED' in lines:
                         print('Первое соединение закрыто. Теперь без обращения — «'+ASK+'»',flush=True)
                     elif 'CHECK_NATIVE' not in lines and 'CHECK_BRIDGE' not in lines:
-                        print('Можно говорить без обращения. Выход — «Джейкоб, закончили» или тишина 30 секунд.',flush=True)
-            if m and m[2]=='ARMED' and not diagnostic:
-                for item in lines[2:]:
-                    if re.fullmatch(r'BOUNDARY_TG006_BLOCKED peak=-?[0-9.]+ required_gt=[0-9.]+',item) and 'ARMED' in lines:
-                        print(item,flush=True)
-                        diagnostic=True
+                        print('Слушаю. Задайте вопрос без обращения. Для выхода — «Джейкоб, закончили» или 30 секунд тишины.',flush=True)
             for item in lines[1:]:
                 session=re.fullmatch(r'SESSION ([0-9]+) (CONTEXT_LIMIT_EXPLICIT|WAIT_NEW_QUESTION|NEW_SESSION_REPLIED|SESSION_CHANGED)',item)
                 if session and int(session[1])>last_session:
                     last_session=int(session[1])
                     if session[2]=='WAIT_NEW_QUESTION':
-                        print('Связь прервалась. После сигнала задайте следующий вопрос. Предыдущий автоматически не повторяется.',flush=True)
+                        print('Жду новый вопрос после сигнала. Предыдущий не повторяю.',flush=True)
                     else:
                         print(session[2],flush=True)
+                volume=re.fullmatch(r'ACTION ([0-9]+) VOLUME_VERIFIED=([0-9]{1,3})',item)
+                if volume and int(volume[1])>last_action:
+                    last_action=int(volume[1])
+                    if 0<=int(volume[2])<=100 and level!=volume[2]:
+                        level=volume[2]
+                        print('VOLUME_VERIFIED='+level+'%'+('  Максимум' if level=='100' else ''),flush=True)
                 action=re.fullmatch(r'ACTION ([0-9]+) ((?:(?:LAMP|BACKLIGHT2?|OTHER)_(?:ON|OFF)|VOLUME|ALARM)_[A-Z_]+)',item)
                 if action and int(action[1])>last_action:
                     last_action=int(action[1])
@@ -360,7 +411,7 @@ def monitor(ssh,run,files):
                     if label.endswith('_UNBOUND'): explanation=' Свет не выбран. Настройте --home.'
                     if label.endswith('_VERIFIED') and not label.startswith('VOLUME'): explanation=' Яндекс подтвердил состояние.'
                     print(label+explanation,flush=True)
-            if lines[-1]!=last and re.fullmatch(r'(COMPLETED_[0-9]+|QUESTION|SPEAKING|IDLE|FINISH_COMMAND|OFFLINE)',lines[-1]):
+            if lines[-1]!=last and re.fullmatch(r'(COMPLETED_[0-9]+|IDLE|FINISH_COMMAND|OFFLINE)',lines[-1]):
                 print(lines[-1],flush=True)
             last=lines[-1]
         time.sleep(0.35)

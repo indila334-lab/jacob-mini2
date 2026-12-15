@@ -85,11 +85,37 @@ func (d device) openMic(ctx context.Context, follow bool) (capture, error) {
 	}
 	return d.startMic(ctx, arg)
 }
-func (d device) openQuestion(ctx context.Context, first bool) (capture, error) {
-	if first {
-		return d.startMic(ctx, "--first")
+
+// A fresh, non-exclusive button descriptor per acquisition. A tap already
+// used to wake the device cannot be reused to finish the first utterance.
+type questionMic struct {
+	capture
+	key actionButton
+}
+
+func (q *questionMic) ReadFrame(ctx context.Context) (frame, error) {
+	f, err := q.capture.ReadFrame(ctx)
+	if err == nil && q.key.pressed() {
+		return frame{}, errCenter
 	}
-	return d.startMic(ctx, "--follow")
+	return f, err
+}
+
+func (q *questionMic) Release() error {
+	q.key.close()
+	return q.capture.Release()
+}
+
+func (d device) openQuestion(ctx context.Context, first bool) (capture, error) {
+	arg := "--follow"
+	if first {
+		arg = "--first"
+	}
+	src, err := d.startMic(ctx, arg)
+	if err != nil {
+		return nil, err
+	}
+	return &questionMic{capture: src, key: findButton()}, nil
 }
 func (d device) startMic(ctx context.Context, arg string) (capture, error) {
 	cmd := d.child(ctx, "capture", arg)

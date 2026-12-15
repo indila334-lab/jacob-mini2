@@ -28,6 +28,28 @@ class LocalOnly(unittest.TestCase):
         for p in self.root.rglob('*'):
             if p.is_dir() and not p.is_symlink():p.chmod(0o700)
 
+    def test_voice_progress_without_stale_prompts_or_false_disconnect(self):
+        a = self.app
+        missed = ('ACTIVE\n6 READY\nVOICE 2 NAME\nVOICE 7 QUESTION\nVOICE 8 EMPTY_STT\n'
+                  'ACTION 11 VOLUME_VERIFIED=100\nREADY')
+        updates = iter([
+            'ACTIVE\n1 ARMED\nBUTTON_AVAILABLE\nARMED',
+            missed, missed,
+            'ACTIVE\n12 READY\nVOICE 8 EMPTY_STT\nACTION 13 VOLUME_VERIFIED=100\nREADY',
+            'ACTIVE\n12 READY\nVOICE 14 LINK_REUSED\nVOICE 15 QUESTION\nVOICE 16 RECOGNIZED\n'
+            'VOICE 17 SPEAKING\nVOICE 18 PLAYBACK_DRAINED\nVOICE 19 PRIVATE_FIXTURE\nCOMPLETED_1',
+            'ENDED\nVOICE 18 PLAYBACK_DRAINED\nrestore=confirmed'])
+        a['progress'] = lambda *_: next(updates)
+        with redirect_stdout(io.StringIO()) as out, patch('time.sleep',lambda *_:None), self.assertRaisesRegex(SystemExit,'confirmed'):
+            a['monitor']([], '0'*24, {})
+        text = out.getvalue()
+        for marker in ('NAME', 'EMPTY_STT', 'LINK_REUSED', 'RECOGNIZED', 'SPEAKING',
+                       'PLAYBACK_DRAINED', 'VOLUME_VERIFIED=100%', 'Слушаю.'):
+            self.assertEqual(text.count(marker), 1, text)
+        self.assertEqual(text.count('QUESTION'), 2)
+        for marker in ('SOCKET_CLOSED', 'Связь прервалась', 'PRIVATE_FIXTURE'):
+            self.assertNotIn(marker, text)
+
     def test_native_digest_never_seeded(self):
         a=self.app
         with patch('secrets.choice',side_effect=['зелёный','лист']),redirect_stdout(io.StringIO()):

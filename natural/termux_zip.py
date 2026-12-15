@@ -81,7 +81,7 @@ def assemble(out):
                 termux_local_dependency='verified Natural (six exchanges) or R5 '+player, sha256=pins)
     contents['release.json'] = (json.dumps(info,indent=2,sort_keys=True)+'\n').encode()
     contents['SHA256SUMS'] = app['manifest'](contents)
-    target = HERE/'termux'/'Jacob-Name.zip'
+    target = HERE/'termux'/'Jacob-Voice.zip'
     target.parent.mkdir(exist_ok=True)
     with zipfile.ZipFile(target,'w') as archive:
         for name, body in sorted(contents.items()):
@@ -92,7 +92,7 @@ def assemble(out):
         assert archive.testzip() is None
         assert {k:archive.read(k) for k in archive.namelist()} == contents
     info['termux_zip_sha256'] = sha(target.read_bytes())
-    (HERE/'name-release.json').write_text(json.dumps(info,indent=2,sort_keys=True)+'\n')
+    (HERE/'voice-release.json').write_text(json.dumps(info,indent=2,sort_keys=True)+'\n')
     print(info['termux_zip_sha256'],target.name,info['release'],info['payload_bytes'])
 
 

@@ -7,13 +7,15 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/coder/websocket"
-	"testing"
 )
 
 // A missed utterance is not a broken socket. Retain the same connection
@@ -234,5 +236,82 @@ func TestFirstWriteFailureDoesNotClaimQuestion(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(events, " "), "SEND_FAILED") {
 		t.Fatal(events)
+	}
+}
+
+type tapSource struct{ *simulatedMic }
+
+func (s tapSource) ReadFrame(ctx context.Context) (frame, error) {
+	if s.frames == 0 {
+		return frame{}, errCenter
+	}
+	return s.simulatedMic.ReadFrame(ctx)
+}
+
+func TestCenterWhileWaitingAndDuringQuestion(t *testing.T) {
+	for _, missingACK := range []bool{false, true} {
+		released := true
+		w := &mockWire{events: make(chan event, 2), command: true}
+		var events []string
+		wakes, opens, dials := 0, 0, 0
+		e := engine{
+			allowed: func() bool { return true },
+			notice:  func(s string) { events = append(events, s) },
+			wake:    func(context.Context) error { wakes++; return nil },
+			question: func(ctx context.Context, first bool) (capture, error) {
+				if opens > 1 || first != (opens == 0) || !released || dials != 0 {
+					t.Fatal("bad re-invite", events)
+				}
+				opens++
+				released = false
+				return tapSource{&simulatedMic{frames: opens - 1, released: &released, fail: missingACK}}, nil
+			},
+			connect: func(context.Context) (link, error) {
+				if opens != 2 {
+					t.Fatal("connected without a new question")
+				}
+				dials++
+				return w, nil
+			},
+		}
+		turns, err := e.conversation(t.Context())
+		trace := strings.Join(events, " ")
+		if missingACK {
+			if err != errRelease || released || opens != 1 || dials != 0 || strings.Contains(trace, "REINVITE") {
+				t.Fatal(err, trace)
+			}
+			continue
+		}
+		if err != nil || turns != 0 || !released || wakes != 1 || opens != 2 || dials != 1 || w.sent != 1 || w.stops != 1 ||
+			!strings.Contains(trace, "SOURCE_RELEASE_ACK REINVITE") ||
+			!strings.HasSuffix(trace, "QUESTION END_BUTTON SOURCE_RELEASE_ACK FINISH_COMMAND") {
+			t.Fatal(err, trace)
+		}
+	}
+}
+
+func TestVoiceProgressOnlyRecordsStatus(t *testing.T) {
+	p := &progress{dir: t.TempDir()}
+	for _, s := range []string{"ARMED", "NAME", "QUESTION", "EMPTY_STT", "LINK_REUSED", "VOLUME_VERIFIED=100", "UNKNOWN private-fixture"} {
+		p.notice(s)
+	}
+	read := func(name string) string {
+		b, err := os.ReadFile(filepath.Join(p.dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	if got := read("voice"); got != "VOICE 2 NAME\nVOICE 3 QUESTION\nVOICE 4 EMPTY_STT\nVOICE 5 LINK_REUSED\n" {
+		t.Fatal(got)
+	}
+	if !p.volume || read("actions") != "ACTION 6 VOLUME_VERIFIED=100\n" {
+		t.Fatal("volume receipt missing")
+	}
+	for i := 0; i < 30; i++ {
+		p.notice("QUESTION")
+	}
+	if got := read("voice"); strings.Count(got, "\n") != 24 || strings.Contains(got, "NAME") {
+		t.Fatal("unbounded event history")
 	}
 }

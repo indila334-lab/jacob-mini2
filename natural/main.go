@@ -44,6 +44,7 @@ func atomicFile(path string, data []byte) error {
 }
 
 type progress struct {
+	voice                        []string
 	limits, changes, ends, after int
 	check                        string
 	mu                           sync.Mutex
@@ -74,6 +75,22 @@ func (p *progress) notice(event string) {
 		p.extra = 0
 		p.volume = false
 		p.actions = nil
+	}
+	// Short allowlist in private tmpfs so quick transitions survive phone
+	// polling. Never include event bodies, account IDs, device names or audio.
+	switch event {
+	case "NAME", "BUTTON", "CUE_NOTES", "CUE_LED", "CUE_TERMINAL", "REINVITE",
+		"QUESTION", "END_PAUSE", "END_FALLBACK", "END_BUTTON", "RECOGNIZED",
+		"EMPTY_STT", "MISSING_STT", "EMPTY_REPLY", "SPEAKING", "PLAYBACK_DRAINED",
+		"LINK_REUSED", "CONNECT_FAILED", "START_FAILED", "SEND_FAILED", "STOP_FAILED",
+		"REPLY_TIMEOUT", "AUDIO_DECODE_FAILED", "AUDIO_OUT_OF_ORDER", "DUPLICATE_TTS_START",
+		"TOOL_WRITE_FAILED", "UNEXPECTED_IDLE_EVENT", "SOCKET_CLOSED",
+		"SERVER_ERROR", "SERVER_GOODBYE", "SERVER_NEW_HELLO", "PROBE_MATCH", "PROBE_OTHER":
+		p.voice = append(p.voice, fmt.Sprintf("VOICE %d %s", p.serial, event))
+		if len(p.voice) > 24 {
+			p.voice = p.voice[1:]
+		}
+		_ = atomicFile(filepath.Join(p.dir, "voice"), []byte(strings.Join(p.voice, "\n")+"\n"))
 	}
 	switch event {
 	case "CONTEXT_LIMIT_EXPLICIT":
@@ -113,6 +130,9 @@ func (p *progress) notice(event string) {
 		case "OTHER_ON_VERIFIED", "OTHER_OFF_VERIFIED":
 			p.extra++
 		case "VOLUME_VERIFIED":
+			p.volume = true
+		}
+		if strings.HasPrefix(event, "VOLUME_VERIFIED=") {
 			p.volume = true
 		}
 		p.actions = append(p.actions, fmt.Sprintf("ACTION %d %s", p.serial, event))

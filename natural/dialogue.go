@@ -9,6 +9,7 @@ import (
 )
 
 var (
+	errCenter       = errors.New("center button pressed")
 	errNoSpeech     = errors.New("empty recognition")
 	errNoTranscript = errors.New("no transcription before end of reply")
 	errNoAnswer     = errors.New("no audio in reply")
@@ -121,6 +122,9 @@ func (e *engine) input(ctx context.Context, last time.Time) (err error) {
 		}
 	}()
 	frames, seg, err := listen(ctx, src, last)
+	if err == errCenter {
+		return errCenter
+	}
 	if errors.Is(err, errIdle) {
 		return errIdle
 	}
@@ -149,6 +153,17 @@ func (e *engine) input(ctx context.Context, last time.Time) (err error) {
 			return errMuted
 		}
 		f, readErr := src.ReadFrame(ctx)
+		if readErr == errCenter {
+			// Only an explicit tap can finish a live input before its pause.
+			if !e.allowed() {
+				return errMuted
+			}
+			if e.session.Stop(ctx) != nil {
+				return e.cloudFailure("STOP_FAILED")
+			}
+			e.notice("END_BUTTON")
+			return nil
+		}
 		if readErr != nil {
 			return errCapture
 		}
@@ -364,6 +379,12 @@ func (e *engine) conversation(ctx context.Context) (int, error) {
 			}
 		}
 		err := e.input(ctx, previous)
+		if err == errCenter {
+			// No audio was sent. The old source has returned its release receipt.
+			e.notice("REINVITE")
+			previous = time.Now()
+			continue
+		}
 		if err == errIdle {
 			e.notice("IDLE")
 			return completed, nil

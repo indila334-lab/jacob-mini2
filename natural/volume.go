@@ -112,7 +112,7 @@ func (m *mixer) control(ctx context.Context, text string, notice func(string)) s
 		notice("VOLUME_UNKNOWN")
 		return "Громкость не подтверждена."
 	}
-	notice("VOLUME_VERIFIED")
+	notice("VOLUME_VERIFIED=" + strconv.Itoa(v))
 	return "Громкость колонки " + strconv.Itoa(v) + "%."
 }
 
@@ -145,8 +145,8 @@ func (m *mixer) watchPad(ctx context.Context, notice func(string)) {
 				if key == 114 {
 					delta = -5
 				}
-				if _, ok := m.change(ctx, delta, 0); ok {
-					notice("VOLUME_VERIFIED")
+				if v, ok := m.change(ctx, delta, 0); ok {
+					notice("VOLUME_VERIFIED=" + strconv.Itoa(v))
 				} else {
 					notice("VOLUME_UNKNOWN")
 				}
