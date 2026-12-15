@@ -29,6 +29,7 @@ V = BASE + '/versions/' + RELEASE
 PINNED = @PINNED@
 SIX = @SIX@
 VOICE_RUN = @VOICE_RUN@
+VOICE_RELEASE = @VOICE_RELEASE@
 PINS = @PINS@
 PAYLOAD_SHA = @PAYLOAD_SHA@
 PACKED = b"""@PACKED@"""
@@ -46,7 +47,10 @@ def installer_source():
 def verified_six(folder):
     # Rebuild both accepted inventories. No conversation or account data.
     check(folder.is_dir() and not folder.is_symlink(),'natural_folder')
-    names=set((*PINS,'SHA256SUMS','outcome.json','verification','MANIFEST.sha256','install.py','PHONE.sha256'))
+    # A new storage format does not change the pinned Natural-6 inventory.
+    components=('agent.gz','agent.sha256','capture','pcm-output-armhf','archive.sh','common.sh',
+                'controller.sh','guardian.sh','manager.sh','params.json')
+    names=set((*components,'SHA256SUMS','outcome.json','verification','MANIFEST.sha256','install.py','PHONE.sha256'))
     check({f.name for f in folder.iterdir()}==names,'natural_inventory')
     check(all(regular(folder/n) and (folder/n).stat().st_nlink==1 for n in names),'natural_file')
     data={n:(folder/n).read_bytes() for n in names}
@@ -186,15 +190,45 @@ def verify_command(rollback=False):
     return '\n'.join(commands)
 
 
+def flash_kib(files):
+    # A new release directory, active.tmp, saved/<run>, outcome, verification
+    # and MANIFEST. Existing hard links do not consume a second data extent.
+    return 6*4+sum((len(data)+4095)//4096*4 for data in files.values())
+
+
+def flash_check(needed):
+    return f"""
+free=$(df -k /data/opt | awk 'END {{print $(NF-2)}}')
+case "$free" in ''|*[!0-9]*) exit 20;; esac
+if [ "$free" -lt {needed} ]; then
+ echo "JACOB_FLASH_KIB=available_${{free}}_required_{needed}"
+ exit 24
+fi"""
+
+
 def install(ssh,files):
-    # Reserve blocks for outcome, verification, manifest and the two directories.
-    needed = 5*4+sum((len(data)+4095)//4096*4 for data in files.values())
-    saved=BASE+'/saved/'+SIX['run']
     player='pcm-output-armhf'
-    compact=needed-((len(files[player])+4095)//4096)*4
-    state=remote(ssh,f"""
+    fit='expand.sh' in PINS
+    voice=(BASE+'/saved/'+VOICE_RUN, BASE+'/versions/'+VOICE_RELEASE)
+    refs={player:(player,(*voice,BASE+'/saved/'+SIX['run']))}
+    if fit:
+        refs['voice-agent.gz']=('agent.gz',voice)
+        refs['voice-capture']=('capture',voice)
+    # Choose only pinned paths. Remote output contains indices, never commands.
+    probes=[]
+    for name,(leaf,parents) in refs.items():
+        for i,parent in enumerate(parents):
+            path=parent+'/'+leaf
+            executable=f'[ -x {path} ] &&' if name==player else ''
+            probes.append(f"""
+if [ -d {parent} ] && [ ! -L {parent} ] && [ -f {path} ] && [ ! -L {path} ] &&
+   {executable} [ "$(sha256sum {path} | cut -d ' ' -f1)" = {PINS[name]} ]; then
+ echo '{name} {i}'
+fi""")
+    precheck='sh ./expand.sh --check || { echo JACOB_ERROR=ready_reconstruction; exit 22; }' if fit else ':'
+    lines=remote(ssh,f"""
 case "$(uname -m)" in armv7*|armv8*|aarch64) ;; *) exit 20;; esac
-for cmd in awk gzip tar setsid nohup pidof cmp sha256sum sync; do command -v "$cmd" >/dev/null; done
+for cmd in awk gzip tar setsid nohup pidof cmp sha256sum sync ln; do command -v "$cmd" >/dev/null; done
 for dir in {BASE} {BASE}/versions {BASE}/saved; do
  [ ! -L "$dir" ] || exit 21
  [ -d "$dir" ] || mkdir "$dir"
@@ -203,38 +237,46 @@ done
 if [ -d {V} ]; then
  cd {V}
  {verify_command()}
+ {precheck}
+ {flash_check(20)}
  echo REUSE
 else
- free=$(df -k /data/opt | awk 'END {{print $(NF-2)}}')
- needed={needed}
- op=NEW
- if [ -d {saved} ] && [ ! -L {saved} ] && [ -f {saved}/{player} ] && [ ! -L {saved}/{player} ] &&
-    [ -x {saved}/{player} ] && [ "$(sha256sum {saved}/{player} | cut -d " " -f1)" = {PINS[player]} ]; then
-    op=COMPACT
-    needed={compact}
- fi
- if [ "$free" -lt "$needed" ]; then echo "JACOB_FLASH_KIB=available_${{free}}_required_${{needed}}"; exit 24; fi
- echo "$op"
-fi""")
-    check(state in ('REUSE','NEW','COMPACT'),'unexpected_status')
-    if state!='REUSE':
+ echo NEW
+ {''.join(probes)}
+fi""").splitlines()
+    check(lines and lines[0] in ('NEW','REUSE'),'unexpected_status')
+    state=lines[0]
+    if state=='NEW':
         upload=dict(files)
-        if state=='COMPACT':
-            upload.pop(player)
+        links=[]
+        for name,(leaf,parents) in refs.items():
+            for i,parent in enumerate(parents):
+                if f'{name} {i}' in lines[1:]:
+                    upload.pop(name)
+                    links.append(f'ln {parent}/{leaf} {name} || exit 26')
+                    break
+        if links:
+            state='COMPACT'
+        needed=flash_kib(upload)
+        # Never chmod through a shared inode, or untar anything over a link.
+        executable=[k for k in upload if k.endswith('.sh') or k in ('capture','compose',player)]
+        readonly=[k for k in upload if k not in executable]
         temp=BASE+'/versions/.incoming-'+secrets.token_hex(12)
-        remote(ssh,f"""
+        response=remote(ssh,f"""
+{flash_check(needed)}
+echo "JACOB_FLASH_KIB=available_${{free}}_required_{needed}"
 mkdir {temp}
 trap 'rm -rf {temp}' EXIT
 cd {temp}
 tar -xf -
-{"ln "+saved+"/"+player+" "+player if state=='COMPACT' else 'chmod 500 '+player}
+chmod 500 {' '.join(executable)}
+chmod 400 {' '.join(readonly)}
+{chr(10).join(links)}
 {verify_command()}
 for f in *.sh; do sh -n "$f"; done
-# Verify support for shared-inode snapshots while stock is still running.
 ln SHA256SUMS .link-test && rm .link-test || exit 26
-chmod 500 capture *.sh
-chmod 400 *.gz *.sha256 params.json SHA256SUMS
-[ -x capture ] && [ -x pcm-output-armhf ] || exit 23
+[ -x {'compose' if fit else 'capture'} ] && [ -x pcm-output-armhf ] || exit 23
+{precheck}
 mkdir {BASE}/.publishing || exit 25
 trap 'rmdir {BASE}/.publishing; rm -rf {temp}' EXIT
 [ ! -e {V} ] && [ ! -L {V} ] || exit 25
@@ -244,6 +286,9 @@ cd {V}
 chmod 500 {V}
 sync
 """, stream(upload))
+        print(response,flush=True)
+    if fit:
+        print('READY_BINARIES_VERIFIED=2  Обе программы Ready совпали по SHA-256.',flush=True)
     print('NATURAL_' + state + '=' + RELEASE, flush=True)
 
 
@@ -251,6 +296,8 @@ def manage(ssh,action,run='',secret=b''):
     check(action in ('trial','enable','rollback','start'),'unknown_action')
     check(not run or re.fullmatch('[a-f0-9]{24}',run),'run')
     verify=verify_command(rollback=action=='rollback')
+    if action=='trial':
+        verify+=flash_check(20)
     return remote(ssh,f'cd {V}\n{verify}\nsh ./manager.sh {action} {RELEASE} {run}',secret)
 
 

@@ -61,10 +61,14 @@ while ! stock_down && [ "$n" -lt 8 ]; do sleep 1; n=$((n+1)); done
 stock_down || fail stock_busy
 [ "$(cat /proc/asound/card0/pcm0p/sub0/status)" = closed ] || fail alsa_busy
 memory 30000 || fail low_after_stop
-gzip -dc "$v/agent.gz" > "$d/agent" || fail expand
+if grep -q '  expand.sh$' "$v/SHA256SUMS"; then
+ sh "$v/expand.sh" --expand "$d" || fail expand
+else
+ gzip -dc "$v/agent.gz" > "$d/agent" || fail expand
+ ln -s "$v/capture" "$d/capture"
+fi
 [ "$(sha "$d/agent")" = "$(cat "$v/agent.sha256")" ] || fail agent_digest
 chmod 700 "$d/agent"
-ln -s "$v/capture" "$d/capture"
 ln -s "$v/pcm-output-armhf" "$d/pcm-output-armhf"
 unmuted && owner_alive "$d/guard" || fail not_ready
 [ ! -f "$d/stop" ] || fail stopped

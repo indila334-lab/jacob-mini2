@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 RECOVERY = HERE.parent / 'recovery'
 
 
-def package(agent, capture, *, fixture=False):
+def package(agent, capture, *, fixture=False, fit=None):
     fromfile = (RECOVERY / 'phone.py.in').read_text()
     # Reuse the exact validated Termux SSH/config helpers. Neither the old
     # controller nor its payload or opt-in modes belong on the new device.
@@ -26,7 +26,7 @@ def package(agent, capture, *, fixture=False):
     verifier = (RECOVERY / 'verify_r5.py').read_text().split("if __name__ == '__main__':")[0]
     receipt = json.loads((RECOVERY / 'baselines/r5/receipt.json').read_text())
     six = json.loads((RECOVERY / "baselines/natural-6/receipt.json").read_text())
-    voice_run = json.loads((RECOVERY / "baselines/voice-5/receipt.json").read_text())["run"]
+    voice = json.loads((RECOVERY / "baselines/voice-5/receipt.json").read_text())
     names = ('archive.sh','common.sh','controller.sh','guardian.sh','manager.sh','params.json')
     payload = {name:(HERE/'device'/name).read_bytes() for name in names}
     for name in payload:
@@ -41,9 +41,20 @@ def package(agent, capture, *, fixture=False):
         glibc = [tuple(map(int,v.split(b'.'))) for v in re.findall(rb'GLIBC_(\d+(?:\.\d+)+)',capture)]
         if not glibc or max(glibc)>(2,23):
             raise ValueError('capture glibc')
-    payload['agent.gz'] = gzip.compress(agent, compresslevel=9, mtime=0)
     payload['agent.sha256'] = hashlib.sha256(agent).hexdigest().encode()+b'\n'
-    payload['capture'] = capture
+    if fit is None:
+        payload['agent.gz'] = gzip.compress(agent, compresslevel=9, mtime=0)
+        payload['capture'] = capture
+    else:
+        if set(fit) != {'voice-agent.gz','voice-capture','agent.diff.gz','capture.diff.gz','compose'}:
+            raise ValueError('fit components')
+        payload.update(fit)
+        payload['capture.sha256'] = hashlib.sha256(capture).hexdigest().encode()+b'\n'
+        payload['expand.sh'] = (HERE/'fit'/'expand.sh').read_bytes()
+        subprocess.run(['sh','-n'], input=payload['expand.sh'], check=True)
+        params = json.loads(payload['params.json'])
+        params.update(profile='mini2-jacob-ready-fit', storage='JFI1 stream from immutable Voice-5 files')
+        payload['params.json'] = (json.dumps(params, indent=2, ensure_ascii=False)+'\n').encode()
     pins = {k:hashlib.sha256(v).hexdigest() for k,v in payload.items()}
     pins['pcm-output-armhf']='0948f9ffda5ca75d44a4d9a4ce410abdbe6f68653a20dab750f38da12a30267c'
     release = hashlib.sha256(''.join(f'{v}  {k}\n' for k,v in sorted(pins.items())).encode()).hexdigest()
@@ -58,7 +69,7 @@ def package(agent, capture, *, fixture=False):
     generated = (HERE / 'phone.in').read_text().replace('# VERIFY_R5',verifier).replace('# TERMUX',source)
     generated=generated.replace('# HOME_SETUP',(HERE/'home_setup.py').read_text())
     generated=generated.replace('# CHECK_SETUP',(HERE/'check_setup.py').read_text())
-    for name,value in [('RELEASE',release),('PINNED',receipt),('SIX',six),('VOICE_RUN',voice_run),('PINS',pins),
+    for name,value in [('RELEASE',release),('PINNED',receipt),('SIX',six),('VOICE_RUN',voice['run']),('VOICE_RELEASE',voice['release']),('PINS',pins),
                        ('PAYLOAD_SHA',hashlib.sha256(packed).hexdigest())]:
         generated=generated.replace('@'+name+'@',repr(value))
     generated=generated.replace('@PACKED@',base64.encodebytes(packed).decode())

@@ -80,7 +80,7 @@ restore_stock() {
  owned_lock || return 1
  if [ -f "$d/agent.owner" ]; then stop_owned "$d/agent.owner" || return 1; fi
  if [ -f "$d/qstop.owner" ]; then stop_owned "$d/qstop.owner" || return 1; fi
- rm -f "$d/client.json" "$d/agent"
+ rm -f "$d/client.json" "$d/agent" "$d/capture"
  stock_config && q_ok || return 1
  if [ -f "$d/stopping" ] && ! stock_up && ! pidof quasar_launcher2 >/dev/null 2>&1; then
   "$q" start </dev/null >/dev/null 2>&1 &
