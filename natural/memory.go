@@ -24,13 +24,20 @@ type ContextRestorer interface {
 	Restore(context.Context, Identity, []Recollection) error
 }
 type MemoryHooks struct {
-	Identity Identity
-	Backend  Memory
-	Restorer ContextRestorer
+	// A provider alone never opts a user into recording conversation. Approval
+	// is per exchange. The selector returns only the explicitly requested part.
+	Select      func(Exchange) (Exchange, bool)
+	SelectedCue string
+	Identity    Identity
+	Backend     Memory
+	Restorer    ContextRestorer
 }
 
 func (m MemoryHooks) restore(ctx context.Context, cue string) {
-	if m.Backend == nil || m.Restorer == nil {
+	if cue == "" {
+		cue = m.SelectedCue
+	}
+	if cue == "" || m.Backend == nil || m.Restorer == nil {
 		return
 	}
 	c, cancel := context.WithTimeout(ctx, time.Second)
@@ -39,11 +46,16 @@ func (m MemoryHooks) restore(ctx context.Context, cue string) {
 		_ = m.Restorer.Restore(c, m.Identity, items)
 	}
 }
+func (m MemoryHooks) consent() bool { return m.Backend != nil && m.Select != nil }
 func (m MemoryHooks) complete(ctx context.Context, x Exchange) {
-	if m.Backend == nil {
+	if !m.consent() {
+		return
+	}
+	selected, ok := m.Select(x)
+	if !ok {
 		return
 	}
 	c, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	_ = m.Backend.Store(c, m.Identity, x)
+	_ = m.Backend.Store(c, m.Identity, selected)
 }

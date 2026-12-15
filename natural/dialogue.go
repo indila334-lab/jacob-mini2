@@ -19,17 +19,20 @@ var (
 )
 
 type engine struct {
-	local      func(context.Context, string) string
-	question   func(context.Context, bool) (capture, error)
-	checkFirst bool
-	wake       func(context.Context) error
-	mic        func(context.Context, bool) (capture, error)
-	speaker    func(context.Context) (player, error)
-	connect    func(context.Context) (link, error)
-	allowed    func() bool
-	notice     func(string)
-	memory     MemoryHooks
-	session    link
+	probe           *memoryProbe
+	recoverLink     bool
+	peer, limitPeer [32]byte
+	local           func(context.Context, string) string
+	question        func(context.Context, bool) (capture, error)
+	checkFirst      bool
+	wake            func(context.Context) error
+	mic             func(context.Context, bool) (capture, error)
+	speaker         func(context.Context) (player, error)
+	connect         func(context.Context) (link, error)
+	allowed         func() bool
+	notice          func(string)
+	memory          MemoryHooks
+	session         link
 }
 
 // One voice exchange at a time. Never replay a possibly accepted request after
@@ -44,7 +47,7 @@ func (e *engine) connectTurn(ctx context.Context) error {
 	if e.session != nil {
 		select {
 		case <-e.session.Events():
-			e.drop()
+			e.disconnected("SOCKET_CLOSED")
 		default:
 		}
 	}
@@ -52,13 +55,14 @@ func (e *engine) connectTurn(ctx context.Context) error {
 		if e.session.Start(ctx) == nil {
 			return nil
 		}
-		e.drop()
+		e.disconnected("SOCKET_CLOSED")
 	}
 	link, err := e.connect(ctx)
 	if err != nil {
 		return errCloud
 	}
 	e.session = link
+	e.peerConnected()
 	e.memory.restore(ctx, "")
 	if link.Start(ctx) != nil {
 		return errCloud
@@ -175,11 +179,23 @@ func (e *engine) reply(ctx context.Context) (time.Time, error) {
 			}
 			if ev.Type == "mcp" {
 				if responder, ok := e.session.(localReporter); ok {
-					sent, err := responder.report(ctx, ev, receipt)
+					result := receipt
+					reading := ev.RPC != nil && ev.RPC.Params.Name == noteTool
+					if reading {
+						result = ""
+						if e.probe.requested(question) {
+							result = e.probe.cfg.Note
+						}
+					}
+					sent, err := responder.report(ctx, ev, result)
 					if err != nil {
 						return zero, errCloud
 					}
-					consulted = consulted || sent
+					if reading && sent && e.probe != nil {
+						e.probe.shared = true
+					} else if !reading {
+						consulted = consulted || sent
+					}
 				}
 				continue
 			}
@@ -236,7 +252,10 @@ func (e *engine) reply(ctx context.Context) (time.Time, error) {
 					speaking = true
 					e.notice("SPEAKING")
 				case "sentence_start":
-					if e.memory.Backend != nil && answer.Len()+len(ev.Text) <= 65536 {
+					if (e.probe != nil || e.memory.consent()) && answer.Len()+len(ev.Text) < 65536 {
+						if answer.Len() > 0 {
+							answer.WriteByte(32)
+						}
 						answer.WriteString(ev.Text)
 					}
 				case "stop":
@@ -254,7 +273,11 @@ func (e *engine) reply(ctx context.Context) (time.Time, error) {
 						return zero, errMuted
 					}
 					e.notice("PLAYBACK_DRAINED")
-					e.memory.complete(ctx, Exchange{when, question, answer.String()})
+					if e.probe != nil {
+						e.checkMemory(question, answer.String())
+					} else {
+						e.memory.complete(ctx, Exchange{when, question, answer.String()})
+					}
 					return when, nil
 				}
 			} else {
@@ -291,10 +314,18 @@ func (e *engine) conversation(ctx context.Context) (int, error) {
 			e.notice("IDLE")
 			return completed, nil
 		}
+		if e.retryNext(ctx, err) {
+			previous = time.Now()
+			continue
+		}
 		if err != nil {
 			return completed, err
 		}
 		when, err := e.reply(ctx)
+		if e.retryNext(ctx, err) {
+			previous = time.Now()
+			continue
+		}
 		if err == errLocal {
 			e.notice("LOCAL_COMPLETED")
 			previous = when
@@ -307,8 +338,16 @@ func (e *engine) conversation(ctx context.Context) (int, error) {
 		if err != nil {
 			return completed, err
 		}
+		if e.limitPeer != [32]byte{} && e.peer != [32]byte{} && e.peer != e.limitPeer {
+			e.notice("NEW_SESSION_REPLIED")
+			e.limitPeer = [32]byte{}
+		}
 		previous = when
 		completed++
 		e.notice(fmt.Sprintf("COMPLETED_%d", completed))
+		if e.probe != nil && e.probe.done {
+			e.notice("CHECK_COMPLETE")
+			return completed, nil
+		}
 	}
 }

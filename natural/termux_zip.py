@@ -49,11 +49,11 @@ def assemble(out):
     for path in (HERE/'wake').iterdir():
         if path.suffix in ('.md','.py','.f32','.json'):
             add('source/natural/wake/'+path.name,path)
-    for item in ['Cargo.lock','HOME.md','home_setup.py','README.md','build.sh','cue.rs','add_drain.py','bundle.py','capture.rs','go.mod',
+    for item in ['Cargo.lock','HOME.md','CHECKS.md','check_setup.py','home_setup.py','README.md','build.sh','cue.rs','add_drain.py','bundle.py','capture.rs','go.mod',
                  'go.sum','phone.in','termux_zip.py',*(p.name for p in HERE.glob('*.go')),
                  *('device/'+k for k in files if k.endswith(('.sh','.json')))]:
         add('source/natural/'+item,HERE/item)
-    for item in ['tests/test_natural_device.py','tests/test_natural_home.py','recovery/baselines/natural-6/receipt.json','recovery/phone.py.in','recovery/verify_r5.py',
+    for item in ['tests/test_natural_device.py','tests/test_natural_home.py','tests/test_natural_privacy.py','recovery/baselines/natural-6/receipt.json','recovery/phone.py.in','recovery/verify_r5.py',
                  'recovery/baselines/r5/receipt.json','recovery/baselines/r5/SHA256SUMS',
                  'followup/materialize-source.sh','followup/UPSTREAM_BLOBS.txt']:
         add('source/'+item,root/item)

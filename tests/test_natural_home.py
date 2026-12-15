@@ -26,7 +26,7 @@ class TermuxHome(unittest.TestCase):
             # primary group, reject overlap, backlight, explicit switch
             with patch('sys.stdout',out),patch.object(h,'authorize_home',return_value='fake-opaque'), \
                  patch.object(h,'fetch_home',return_value=inventory()),patch('builtins.input',side_effect=[
-                    '1','комплект','2','5','','6','СВЕТ','свет у окна']):
+                    '1','комплект','2','5','','','6','СВЕТ','свет у окна']):
                 h.setup_home(root)
                 config=h.trial_home(root)
             self.assertEqual(len(config['lights']['lamp']),3)
@@ -63,6 +63,27 @@ class TermuxHome(unittest.TestCase):
                 h.home_token(s)
         with patch('sys.stdin.isatty',return_value=False),self.assertRaises(SystemExit):
             h.private_input('input')
+
+    def test_three_groups_including_manual_pair(self):
+        data={'devices':[item(i) for i in range(8)],
+              'groups':[dict(name='Group '+str(i),type='devices.types.light',
+                        devices=['fixture-'+str(k) for k in range(i,i+3)]) for i in (0,3)]}
+        with patch('builtins.input',side_effect=['1','большой набор','2','малый набор','','9 9','9 10','пару']),patch('sys.stdout',io.StringIO()):
+            groups,words=h.select_lights(data)
+        self.assertEqual([len(g) for g in groups.values()],[3,3,2])
+        self.assertEqual(len({d['id'] for g in groups.values() for d in g}),8)
+        self.assertEqual(words['пару'],'extra1')
+
+    def test_groups_and_two_strips(self):
+        data={'devices':[item(i,'light.strip' if i>7 else 'light') for i in range(10)],
+              'groups':[dict(name='Group '+str(i),type='devices.types.light',
+                        devices=['fixture-'+str(k) for k in range(i,i+size)]) for i,size in ((0,3),(3,3),(6,2))]}
+        with patch('builtins.input',side_effect=['1','большой набор','12','левую ленту, левый свет','13','правую ленту','2','малый набор','3','пару']),patch('sys.stdout',io.StringIO()):
+            groups,words=h.select_lights(data)
+        self.assertEqual([len(g) for g in groups.values()],[3,1,1,3,2])
+        self.assertEqual(words['левый свет'], 'backlight')
+        self.assertEqual(words['правую ленту'], 'backlight2')
+        self.assertEqual(words['пару'], 'extra2')
 
     def test_only_read_inventory(self):
         class Fake:

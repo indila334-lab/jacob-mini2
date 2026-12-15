@@ -17,18 +17,23 @@ import (
 // Receipts are private, small, and separate from optional diagnostics. No PCM,
 // STT, generated speech, account identifiers or credentials go into them.
 type outcome struct {
-	Run          string `json:"run"`
-	Release      string `json:"release"`
-	Turns        int    `json:"turns"`
-	Reason       string `json:"end"`
-	Finished     string `json:"finished_utc"`
-	Trigger      string `json:"trigger"`
-	Cue          string `json:"cue"`
-	Frame        string `json:"first_frame"`
-	Probe        string `json:"probe"`
-	LightChanges string `json:"light_changes"`
-	ExtraChanges int    `json:"extra_changes"`
-	Volume       bool   `json:"volume"`
+	Run           string `json:"run"`
+	Release       string `json:"release"`
+	Turns         int    `json:"turns"`
+	Reason        string `json:"end"`
+	Finished      string `json:"finished_utc"`
+	Trigger       string `json:"trigger"`
+	Cue           string `json:"cue"`
+	Frame         string `json:"first_frame"`
+	Probe         string `json:"probe"`
+	LightChanges  string `json:"light_changes"`
+	ExtraChanges  int    `json:"extra_changes"`
+	Volume        bool   `json:"volume"`
+	ContextLimits int    `json:"context_limits"`
+	NewSessions   int    `json:"new_sessions"`
+	OtherEnds     int    `json:"other_ends"`
+	AfterLimit    int    `json:"after_limit"`
+	Check         string `json:"check"`
 }
 
 func atomicFile(path string, data []byte) error {
@@ -39,16 +44,18 @@ func atomicFile(path string, data []byte) error {
 }
 
 type progress struct {
-	mu                sync.Mutex
-	dir               string
-	serial            int64
-	end               string
-	trigger           string
-	cue, delay, probe string
-	light             [4]bool
-	extra             int
-	volume            bool
-	actions           []string
+	limits, changes, ends, after int
+	check                        string
+	mu                           sync.Mutex
+	dir                          string
+	serial                       int64
+	end                          string
+	trigger                      string
+	cue, delay, probe            string
+	light                        [6]bool
+	extra                        int
+	volume                       bool
+	actions                      []string
 }
 
 func (p *progress) notice(event string) {
@@ -61,12 +68,35 @@ func (p *progress) notice(event string) {
 	}
 	if event == "ARMED" {
 		p.trigger, p.end, p.cue, p.delay, p.probe = "", "", "", "", ""
-		p.light = [4]bool{}
+		p.limits, p.changes, p.ends, p.after = 0, 0, 0, 0
+		p.check = ""
+		p.light = [6]bool{}
 		p.extra = 0
 		p.volume = false
 		p.actions = nil
 	}
-	if strings.HasPrefix(event, "LAMP_") || strings.HasPrefix(event, "BACKLIGHT_") || strings.HasPrefix(event, "OTHER_") || strings.HasPrefix(event, "VOLUME_") || strings.HasPrefix(event, "ALARM_") {
+	switch event {
+	case "CONTEXT_LIMIT_EXPLICIT":
+		p.limits++
+	case "SESSION_CHANGED":
+		p.changes++
+	case "SERVER_GOODBYE", "SERVER_ERROR", "SOCKET_CLOSED", "SERVER_NEW_HELLO":
+		p.ends++
+	case "NEW_SESSION_REPLIED":
+		p.after++
+	case "CHECK_NATIVE", "CHECK_BRIDGE":
+		_ = atomicFile(filepath.Join(p.dir, "check-mode"), []byte(event+"\n"))
+		return
+	}
+	if strings.HasPrefix(event, "MEMORY_") || strings.HasPrefix(event, "NOTE_") {
+		p.check = event
+		_ = atomicFile(filepath.Join(p.dir, "check"), []byte(event+"\n"))
+		return
+	}
+	if event == "WAIT_NEW_QUESTION" || event == "CONTEXT_LIMIT_EXPLICIT" || event == "NEW_SESSION_REPLIED" || event == "SESSION_CHANGED" {
+		_ = atomicFile(filepath.Join(p.dir, "session"), []byte(fmt.Sprintf("SESSION %d %s\n", p.serial, event)))
+	}
+	if strings.HasPrefix(event, "LAMP_") || strings.HasPrefix(event, "BACKLIGHT_") || strings.HasPrefix(event, "BACKLIGHT2_") || strings.HasPrefix(event, "OTHER_") || strings.HasPrefix(event, "VOLUME_") || strings.HasPrefix(event, "ALARM_") {
 		switch event {
 		case "LAMP_ON_VERIFIED":
 			p.light[0] = true
@@ -76,6 +106,10 @@ func (p *progress) notice(event string) {
 			p.light[2] = true
 		case "BACKLIGHT_OFF_VERIFIED":
 			p.light[3] = true
+		case "BACKLIGHT2_ON_VERIFIED":
+			p.light[4] = true
+		case "BACKLIGHT2_OFF_VERIFIED":
+			p.light[5] = true
 		case "OTHER_ON_VERIFIED", "OTHER_OFF_VERIFIED":
 			p.extra++
 		case "VOLUME_VERIFIED":
@@ -117,7 +151,7 @@ func (p *progress) notice(event string) {
 		_ = atomicFile(filepath.Join(p.dir, "diagnostic"), []byte(event+"\n"))
 		return
 	}
-	if event == "IDLE" || event == "FINISH_COMMAND" {
+	if event == "IDLE" || event == "FINISH_COMMAND" || event == "CHECK_COMPLETE" {
 		p.end = event
 	}
 	_ = atomicFile(filepath.Join(p.dir, "state"), []byte(event+"\n"))
@@ -131,13 +165,14 @@ func (p *progress) save(run, release string, turns int) error {
 	if p.end == "" || turns < 1 || (p.trigger != "NAME" && p.trigger != "BUTTON") {
 		return errors.New("incomplete")
 	}
-	bits := []byte("0000")
+	bits := []byte("000000")
 	for i, v := range p.light {
 		if v {
 			bits[i] = '1'
 		}
 	}
-	b, e := json.Marshal(outcome{Run: run, Release: release, Turns: turns, Reason: p.end, Finished: time.Now().UTC().Format(time.RFC3339), Trigger: p.trigger, Cue: p.cue, Frame: p.delay, Probe: p.probe, LightChanges: string(bits), ExtraChanges: p.extra, Volume: p.volume})
+	b, e := json.Marshal(outcome{Run: run, Release: release, Turns: turns, Reason: p.end, Finished: time.Now().UTC().Format(time.RFC3339), Trigger: p.trigger, Cue: p.cue, Frame: p.delay, Probe: p.probe, LightChanges: string(bits), ExtraChanges: p.extra, Volume: p.volume,
+		ContextLimits: p.limits, NewSessions: p.changes, OtherEnds: p.ends, AfterLimit: p.after, Check: p.check})
 	if e != nil {
 		return e
 	}
@@ -151,7 +186,8 @@ func execute(ctx context.Context, dir, run, release string, trial bool) int {
 	p := &progress{dir: dir}
 	d := device{dir: dir, notice: p.notice}
 	e := engine{
-		mic: d.openMic, speaker: d.openPlayer, allowed: unmuted, notice: p.notice,
+		recoverLink: true,
+		mic:         d.openMic, speaker: d.openPlayer, allowed: unmuted, notice: p.notice,
 		connect: func(ctx context.Context) (link, error) { return dial(ctx, cfg) },
 		memory:  MemoryHooks{Identity: Identity{Agent: "mini2-red"}},
 	}
@@ -171,7 +207,17 @@ func execute(ctx context.Context, dir, run, release string, trial bool) int {
 	}
 	e.wake = e.awaitName
 	e.question = d.openQuestion
-	e.checkFirst = trial
+	e.checkFirst = trial && cfg.Probe == nil
+	if cfg.Probe != nil {
+		e.probe = &memoryProbe{cfg: *cfg.Probe}
+		if cfg.Probe.Mode == "native" {
+			p.notice("CHECK_NATIVE")
+		} else {
+			p.notice("CHECK_BRIDGE")
+		}
+		e.local = nil
+		e.recoverLink = false
+	}
 	for {
 		if !unmuted() {
 			p.notice("MUTED")

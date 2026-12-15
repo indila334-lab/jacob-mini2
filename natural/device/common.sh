@@ -97,5 +97,5 @@ restore_stock() {
 }
 valid_outcome() {
  [ "$(awk 'END {print NR}' "$1")" = 1 ] || return 1
- grep -Eq "^\\{\"run\":\"$2\",\"release\":\"$3\",\"turns\":[1-9][0-9]*,\"end\":\"(IDLE|FINISH_COMMAND)\",\"finished_utc\":\"[0-9TZ:-]+\",\"trigger\":\"(NAME|BUTTON)\",\"cue\":\"(CUE_NOTES|CUE_LED|CUE_TERMINAL)?\",\"first_frame\":\"(FIRST_FRAME_MS=[0-9]+)?\",\"probe\":\"(PROBE_MATCH|PROBE_OTHER)?\",\"light_changes\":\"[01]{4}\",\"extra_changes\":[0-9]+,\"volume\":(true|false)\\}$" "$1"
+ grep -Eq "^\\{\"run\":\"$2\",\"release\":\"$3\",\"turns\":[1-9][0-9]*,\"end\":\"(IDLE|FINISH_COMMAND|CHECK_COMPLETE)\",\"finished_utc\":\"[0-9TZ:-]+\",\"trigger\":\"(NAME|BUTTON)\",\"cue\":\"(CUE_NOTES|CUE_LED|CUE_TERMINAL)?\",\"first_frame\":\"(FIRST_FRAME_MS=[0-9]+)?\",\"probe\":\"(PROBE_MATCH|PROBE_OTHER)?\",\"light_changes\":\"[01]{6}\",\"extra_changes\":[0-9]+,\"volume\":(true|false),\"context_limits\":[0-9]+,\"new_sessions\":[0-9]+,\"other_ends\":[0-9]+,\"after_limit\":[0-9]+,\"check\":\"((MEMORY|NOTE)_(MATCH|MENTION|NO_MATCH|NO_TEXT|NO_SESSION|SAME_SESSION|FIRST_CLOSED|WRONG_SEED|WRONG_QUESTION|CLOSE_UNCONFIRMED|NOT_REQUESTED))?\"\\}$" "$1"
 }

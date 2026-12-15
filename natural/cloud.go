@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -19,6 +20,7 @@ import (
 type credentials struct {
 	URL, Token, MAC, UUID string
 	Home                  *homeConfig
+	Probe                 *probeConfig
 }
 
 func loadCredentials(path string) (credentials, error) {
@@ -33,7 +35,7 @@ func loadCredentials(path string) (credentials, error) {
 		return c, bad
 	}
 	u, e := url.Parse(c.URL)
-	if (c.Home != nil && !c.Home.valid()) || e != nil || u.Scheme != "wss" || u.Hostname() == "" || u.User != nil || c.Token == "" || c.MAC == "" || c.UUID == "" {
+	if (c.Probe != nil && (!c.Probe.valid() || c.Home != nil)) || (c.Home != nil && !c.Home.valid()) || e != nil || u.Scheme != "wss" || u.Hostname() == "" || u.User != nil || c.Token == "" || c.MAC == "" || c.UUID == "" {
 		return c, bad
 	}
 	return c, nil
@@ -54,14 +56,16 @@ type link interface {
 }
 
 type wire struct {
-	next    time.Time
-	ws      *websocket.Conn
-	id      string
-	events  chan event
-	cancel  context.CancelFunc
-	once    sync.Once
-	encoder *opus.Encoder
-	packet  [1275]byte
+	noteTest bool
+	next     time.Time
+	ws       *websocket.Conn
+	id       string
+	events   chan event
+	cancel   context.CancelFunc
+	once     sync.Once
+	reason   atomic.Value
+	encoder  *opus.Encoder
+	packet   [1275]byte
 }
 
 func (w *wire) json(ctx context.Context, data any) error {
@@ -93,7 +97,7 @@ func dial(ctx context.Context, auth credentials) (link, error) {
 	}
 	ws.SetReadLimit(1024 * 1024)
 	reader, stop := context.WithCancel(ctx)
-	w := &wire{ws: ws, events: make(chan event, 4), cancel: stop}
+	w := &wire{noteTest: auth.Probe != nil && auth.Probe.Mode == "bridge", ws: ws, events: make(chan event, 4), cancel: stop}
 	ok := false
 	defer func() {
 		if !ok {
@@ -122,6 +126,17 @@ func (w *wire) pump(ctx context.Context) {
 	for {
 		k, b, e := w.ws.Read(ctx)
 		if e != nil {
+			if ctx.Err() == nil {
+				reason := "SOCKET_CLOSED"
+				var ce websocket.CloseError
+				if errors.As(e, &ce) {
+					ctrl, _ := json.Marshal(map[string]string{"code": ce.Reason})
+					if endSignal("error", ctrl) == "CONTEXT_LIMIT_EXPLICIT" {
+						reason = "CONTEXT_LIMIT_EXPLICIT"
+					}
+				}
+				w.reason.Store(reason)
+			}
 			return
 		}
 		var ev event
@@ -130,8 +145,27 @@ func (w *wire) pump(ctx context.Context) {
 				return
 			}
 			ev.audio = b
-		} else if json.Unmarshal(b, &ev) != nil {
-			return
+		} else {
+			var header struct {
+				Type    string
+				Session string `json:"session_id"`
+			}
+			if json.Unmarshal(b, &header) != nil {
+				return
+			}
+			if header.Type == "hello" || header.Session == "" || header.Session == w.id {
+				if signal := endSignal(header.Type, b); signal != "" {
+					w.reason.Store(signal)
+					return
+				}
+			}
+			if json.Unmarshal(b, &ev) != nil {
+				// Unknown messages from newer services are unrelated to the acoustic turn.
+				if header.Type == "stt" || header.Type == "tts" {
+					return
+				}
+				continue
+			}
 		}
 		if ev.Session != "" && ev.Session != w.id {
 			continue

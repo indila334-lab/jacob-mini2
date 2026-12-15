@@ -18,7 +18,7 @@ APP = 'https://oauth.yandex.ru/client/new/'
 AUTHORIZE = 'https://oauth.yandex.ru/authorize?response_type=token&client_id='
 HOME_INFO = 'https://api.iot.yandex.net/v1.0/user/info'
 LIGHT_TYPES = ('devices.types.light', 'devices.types.switch', 'devices.types.socket')
-LIGHT_ROLES = (('lamp','лампа'), ('backlight','подсветка'))
+LIGHT_ROLES = (('lamp','лампа'), ('backlight','первая подсветка'), ('backlight2','вторая подсветка'))
 
 
 class NoHomeRedirect(urllib.request.HTTPRedirectHandler):
@@ -152,22 +152,31 @@ def select_lights(data):
     choices=choices_for(data)
     if not choices:
         raise SystemExit('Нет светильников с доступным состоянием вкл/выкл. Проверьте выбранный дом в Яндексе.')
-    print('Выберите только свои светильники. Номера действуют для этого списка.')
+    print('Группу выбирайте одним номером. Если её нет, укажите номера отдельных ламп через пробел.')
     for i, (label,_) in enumerate(choices,1):
         print(i, label)
     selected, words={}, {}
     used=set()
-    reserved={'лампу','лампочку','подсветку','лампу и подсветку','лампочку и подсветку','подсветку и лампу'}
-    print('Выбор не меняет названия в Яндексе. Сначала два основных варианта, затем можно добавить любые другие.')
+    reserved={'лампу','лампочку','подсветку','лампу и подсветку','лампочку и подсветку','подсветку и лампу','обе подсветки','две подсветки','первую подсветку','вторую подсветку'}
+    print('Выбор не меняет названия в Яндексе. Можно пропускать пункты и добавлять другие группы. Дополнительные названия через запятую.')
     def choose(role,label,extra=False):
         while True:
             x=input(f'Номер устройства или группы «{label}» (Enter — {"готово" if extra else "пропуск"}) > ').strip()
             if not x:
                 return False
-            if not x.isdecimal() or not 1<=int(x)<=len(choices):
-                print('Введите один номер из списка.')
+            indices=x.replace(',',' ').split()
+            if not indices or not all(n.isdecimal() and 1<=int(n)<=len(choices) for n in indices):
+                print('Нужны номера из списка.')
                 continue
-            title,members=choices[int(x)-1]
+            picked=[choices[int(n)-1] for n in indices]
+            title=' + '.join(k for k,_ in picked)
+            members=[member for _,part in picked for member in part]
+            if len({d['id'] for d in members})!=len(members):
+                print('Лампа повторяется. Укажите группу один раз.')
+                continue
+            if len(members)>1 and any(not is_light(d['type']) for d in members):
+                print('Вместе можно выбирать только лампы.')
+                continue
             if any(d['id'] in used for d in members):
                 print('Эта лампа уже выбрана, в том числе в составе группы.')
                 continue
@@ -180,18 +189,25 @@ def select_lights(data):
                 name=' '.join(input(prompt).lower().split())
                 if not name and not extra:
                     break
-                if name in reserved or name in words or not re.fullmatch('[а-яёa-z0-9][а-яёa-z0-9 -]{0,62}', name):
+                aliases={k.strip() for k in name.split(',')}
+                if any(alias in reserved or alias in words or not re.fullmatch('[а-яёa-z0-9][а-яёa-z0-9 -]{0,62}',alias) for alias in aliases):
                     print('Нужно отдельное название без знаков препинания. Например, «свет у окна».')
                     continue
-                words[name]=role
+                for alias in aliases:
+                    words[alias]=role
                 break
             selected[role]=members
             used.update(d['id'] for d in members)
             return True
+    total=len({d['id'] for _,group in choices for d in group})
     for role, name in LIGHT_ROLES:
+        if len(used)==total:
+            break
+        if role=='backlight2' and 'backlight' not in selected:
+            continue
         choose(role,name)
     i=1
-    while len(used)<sum(len(m) for _,m in choices if len(m)==1) and choose('extra'+str(i),'другой свет',True):
+    while len(used)<total and choose('extra'+str(i),'другой свет',True):
         i+=1
     return selected,words
 
@@ -267,7 +283,7 @@ def trial_home(root):
         print('HOME_DISABLED  Подключить свет отдельно можно через --home.')
         return None
     lights=home['lights']
-    if not isinstance(lights, dict) or not lights or any(not re.fullmatch('lamp|backlight|extra[1-9][0-9]*',k) for k in lights):
+    if not isinstance(lights, dict) or not lights or any(not re.fullmatch('lamp|backlight2?|extra[1-9][0-9]*',k) for k in lights):
         raise ValueError('home_config')
     used=set()
     for members in lights.values():
@@ -282,5 +298,7 @@ def trial_home(root):
     if not isinstance(words,dict) or any(v not in lights for v in words.values()):
         raise ValueError('home_words')
     print('HOME_READY='+','.join(sorted(lights)))
-    print('Для проверки скажите «Включи лампу», «Выключи лампу», затем то же с подсветкой. Сверяйте с реальным светом.')
+    if 'backlight2' in lights:
+        print('Назовите подсветку, скажите «первую подсветку», «вторую подсветку» или «обе подсветки».')
+    print('Проверяйте «Включи …» и «Выключи …» с выбранными названиями. Сверяйте с реальным светом.')
     return {'token':home_token(home['token']), 'lights':lights,'words':words}

@@ -56,6 +56,7 @@ def package(agent, capture, *, fixture=False):
     packed=gzip.compress(data.getvalue(),compresslevel=9,mtime=0)
     generated = (HERE / 'phone.in').read_text().replace('# VERIFY_R5',verifier).replace('# TERMUX',source)
     generated=generated.replace('# HOME_SETUP',(HERE/'home_setup.py').read_text())
+    generated=generated.replace('# CHECK_SETUP',(HERE/'check_setup.py').read_text())
     for name,value in [('RELEASE',release),('PINNED',receipt),('SIX',six),('PINS',pins),
                        ('PAYLOAD_SHA',hashlib.sha256(packed).hexdigest())]:
         generated=generated.replace('@'+name+'@',repr(value))

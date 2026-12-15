@@ -29,7 +29,7 @@ func lightKind(kind string) bool {
 	return kind == "devices.types.light" || strings.HasPrefix(kind, "devices.types.light.")
 }
 
-var rolePattern = regexp.MustCompile("^(lamp|backlight|extra[1-9][0-9]*)$")
+var rolePattern = regexp.MustCompile("^(lamp|backlight2?|extra[1-9][0-9]*)$")
 var customWords = regexp.MustCompile("^[а-яёa-z0-9][а-яёa-z0-9 -]{0,62}$")
 
 func (cfg *homeConfig) valid() bool {
@@ -246,8 +246,12 @@ func lightRequest(s string) (names []string, on bool) {
 	switch target {
 	case "лампу", "лампочку":
 		names = []string{"lamp"}
-	case "подсветку":
+	case "подсветку", "первую подсветку":
 		names = []string{"backlight"}
+	case "вторую подсветку":
+		names = []string{"backlight2"}
+	case "обе подсветки", "две подсветки":
+		names = []string{"backlight", "backlight2"}
 	case "лампу и подсветку", "лампочку и подсветку", "подсветку и лампу":
 		names = []string{"lamp", "backlight"}
 	}
@@ -269,6 +273,14 @@ func (h *homeAPI) control(ctx context.Context, text string, notice func(string))
 	cmd, state := "_OFF_", "выключено"
 	if on {
 		cmd, state = "_ON_", "включено"
+	}
+	_, target, _ := strings.Cut(directRequest(text), " ")
+	if h != nil && len(h.cfg.Lights["backlight2"]) != 0 {
+		switch target {
+		case "подсветку", "лампу и подсветку", "лампочку и подсветку", "подсветку и лампу":
+			notice("BACKLIGHT" + cmd + "AMBIGUOUS")
+			return "Уточни, какую подсветку выбрать. Ничего не переключено."
+		}
 	}
 	var result []string
 	var refs []lightRef
@@ -305,6 +317,11 @@ func (h *homeAPI) control(ctx context.Context, text string, notice func(string))
 		notice(strings.ToUpper(name) + cmd + code)
 		if name == "backlight" {
 			label = "Подсветка"
+			if h != nil && len(h.cfg.Lights["backlight2"]) != 0 {
+				label = "Первая подсветка"
+			}
+		} else if name == "backlight2" {
+			label = "Вторая подсветка"
 		}
 		outcome := "нет подтверждения. Не заявляй об успехе."
 		if failure == "VERIFIED" || failure == "ALREADY" {

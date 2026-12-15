@@ -20,6 +20,8 @@ from urllib.parse import urlsplit
 
 # HOME_SETUP
 
+# CHECK_SETUP
+
 HOME = Path.home()
 BASE = '/data/opt/jacob-natural'
 RELEASE = @RELEASE@
@@ -61,16 +63,78 @@ def verified_six(folder):
     return player
 
 
+def kit_path():
+    # A phone-only installer update can share the same device release.
+    return HOME/'jacob-working/natural/kits'/RELEASE/digest(installer_source())
+
+
+def publish_private(dest,items,shared=None):
+    if dest.exists():
+        check(not dest.is_symlink() and dest.is_dir() and {f.name for f in dest.iterdir()}==set(items)
+              and all(regular(dest/n) and (dest/n).read_bytes()==b for n,b in items.items()),'existing_backup_mismatch')
+        return
+    check(not dest.is_symlink() and not dest.parent.is_symlink(),'backup_path')
+    dest.parent.mkdir(parents=True,mode=0o700,exist_ok=True)
+    tmp=dest.parent/('.saving-'+secrets.token_hex(8))
+    tmp.mkdir(mode=0o700)
+    try:
+        fallback=False
+        for name,data in items.items():
+            path=tmp/name
+            if shared and name in (*PINS,'SHA256SUMS','install.py') and regular(shared/name):
+                try:
+                    os.link(shared/name,path,follow_symlinks=False)
+                except OSError:
+                    fallback=True
+            if not path.exists():
+                with path.open('xb') as f:
+                    f.write(data)
+                    f.flush()
+                    os.fchmod(f.fileno(),0o400)
+                    os.fsync(f.fileno())
+            check(regular(path) and path.read_bytes()==data and path.stat().st_mode & 0o777==0o400,'backup_read')
+        tmp.chmod(0o500)
+        sync_dir(tmp)
+        tmp.rename(dest)
+        sync_dir(dest.parent)
+        if fallback:
+            print('PHONE_COPY=full  На этом разделе общие файлы не поддерживаются.')
+    finally:
+        if tmp.is_dir() and not tmp.is_symlink():
+            tmp.chmod(0o700)
+            for name in items:
+                (tmp/name).unlink(missing_ok=True)
+            tmp.rmdir()
+
+
+def prepare_phone(files):
+    target=kit_path()
+    items={**files,'install.py':installer_source()}
+    items['PHONE.sha256']=manifest(items)
+    publish_private(target,items)
+    return target
+
+
+def saved_player(folder):
+    check(not folder.is_symlink() and regular(folder/'PHONE.sha256'),'backup_path')
+    names=[*PINS,'SHA256SUMS','install.py']
+    if (folder/'MANIFEST.sha256').exists():
+        names+=['outcome.json','verification','MANIFEST.sha256']
+    check(all(regular(folder/n) for n in names),'backup_files')
+    data={n:(folder/n).read_bytes() for n in names}
+    check(manifest(data)==(folder/'PHONE.sha256').read_bytes(),'phone_manifest')
+    check(digest(data['SHA256SUMS'])==RELEASE,'backup_version')
+    check(data['install.py']==installer_source(),'backup_installer')
+    return data['pcm-output-armhf']
+
+
 def baseline():
     # A recovered Natural phone kit is self-contained even without a prior R5 tree.
     here = Path(__file__).resolve().parent
     if (here/'PHONE.sha256').is_file() and Path(__file__).name=='install.py':
-        names=[*PINS,'SHA256SUMS','outcome.json','verification','MANIFEST.sha256','install.py']
-        check(all(regular(here/n) for n in names),'backup_files')
-        data={n:(here/n).read_bytes() for n in names}
-        check(manifest(data)==(here/'PHONE.sha256').read_bytes(),'phone_manifest')
-        check(digest(data['SHA256SUMS'])==RELEASE,'backup_version')
-        return data['pcm-output-armhf']
+        return saved_player(here)
+    if kit_path().exists():
+        return saved_player(kit_path())
     accepted=HOME/'jacob-working/natural'/('baseline-'+SIX['run'])
     if accepted.exists():
         player=verified_six(accepted)
@@ -109,7 +173,8 @@ def verify_command(rollback=False):
 
 
 def install(ssh,files):
-    needed = sum((len(data)+4095)//4096*4 for data in files.values())
+    # Reserve blocks for outcome, verification, manifest and the two directories.
+    needed = 5*4+sum((len(data)+4095)//4096*4 for data in files.values())
     saved=BASE+'/saved/'+SIX['run']
     player='pcm-output-armhf'
     compact=needed-((len(files[player])+4095)//4096)*4
@@ -181,6 +246,12 @@ def progress(ssh, run):
     return remote(ssh,f"""
 d={d}
 if [ -d {snap} ]; then
+ [ ! -L {snap} ] || exit 22
+ cd {snap}
+ export LC_ALL=C
+ {verify_command()}
+ for f in outcome.json verification MANIFEST.sha256; do [ -f "$f" ] && [ ! -L "$f" ] || exit 22; done
+ for f in *; do [ "$f" = MANIFEST.sha256 ] || sha256sum "$f"; done | cmp -s - MANIFEST.sha256 || exit 22
  echo SAVED
  cat {snap}/outcome.json
  cat {snap}/verification
@@ -195,6 +266,9 @@ elif [ -d "$d" ]; then
  echo ACTIVE
  cat "$d/prompt" 2>/dev/null || :
  cat "$d/button" 2>/dev/null || :
+ cat "$d/check-mode" 2>/dev/null || :
+ cat "$d/check" 2>/dev/null || :
+ cat "$d/session" 2>/dev/null || :
  cat "$d/cue" 2>/dev/null || :
  cat "$d/delay" 2>/dev/null || :
  cat "$d/actions" 2>/dev/null || :
@@ -207,36 +281,23 @@ def save_phone(files,run,lines):
     check(len(lines)==4 and lines[2]=='mode=trial go=0 stock=confirmed','trial_receipt')
     outcome=json.loads(lines[1])
     check(outcome['run']==run and outcome['release']==RELEASE and outcome['turns']>0
-          and outcome['end'] in ('FINISH_COMMAND','IDLE') and outcome['trigger'] in ('NAME','BUTTON'),'result')
+          and outcome['end'] in ('FINISH_COMMAND','IDLE','CHECK_COMPLETE') and outcome['trigger'] in ('NAME','BUTTON'),'result')
     copy={**files,'outcome.json':(lines[1]+'\n').encode(),'verification':(lines[2]+'\n').encode()}
     check(digest(manifest(copy))==lines[3],'snapshot_manifest')
-    dest=HOME/'jacob-working/natural'/('baseline-'+run)
+    is_check=bool(outcome['check']) or outcome['end']=='CHECK_COMPLETE'
+    dest=HOME/'jacob-working/natural'/(('observation-' if is_check else 'baseline-')+run)
     copy['MANIFEST.sha256']=manifest(copy)
     copy['install.py']=installer_source()
     copy['PHONE.sha256']=manifest(copy)
-    if dest.exists():
-        check(not dest.is_symlink() and all(regular(dest/n) and (dest/n).read_bytes()==b
-              for n,b in copy.items()),'existing_backup_mismatch')
-    else:
-        dest.parent.mkdir(parents=True,mode=0o700,exist_ok=True)
-        tmp=dest.parent/('.saving-'+secrets.token_hex(8))
-        tmp.mkdir(mode=0o700)
-        for name,data in copy.items():
-            with (tmp/name).open('xb') as f:
-                f.write(data)
-                f.flush()
-                os.fsync(f.fileno())
-            check((tmp/name).read_bytes()==data,'backup_read')
-        for n in copy:
-            (tmp/n).chmod(0o400)
-        tmp.chmod(0o500)
-        sync_dir(tmp)
-        tmp.rename(dest)
-        sync_dir(dest.parent)
+    publish_private(dest,copy,prepare_phone(files))
     print(f"JACOB_TRIGGER={outcome['trigger']} {outcome.get('cue','')} {outcome.get('first_frame','')} {outcome.get('probe','')}")
-    verified=[key for key,bit in zip(('LAMP_ON','LAMP_OFF','BACKLIGHT_ON','BACKLIGHT_OFF'),outcome['light_changes']) if bit=='1']
+    verified=[key for key,bit in zip(('LAMP_ON','LAMP_OFF','BACKLIGHT_ON','BACKLIGHT_OFF','BACKLIGHT2_ON','BACKLIGHT2_OFF'),outcome['light_changes']) if bit=='1']
     print("YANDEX_CHANGES="+(','.join(verified) or 'none')+" OTHER="+str(outcome['extra_changes']))
-    print(f"NATURAL_TRIAL_SAVED turns={outcome['turns']} end={outcome['end']} STOCK_RESTORE=confirmed")
+    print(f"CONTEXT_EXPLICIT={outcome['context_limits']} OTHER_ENDS={outcome['other_ends']} NEW_SESSIONS={outcome['new_sessions']} AFTER_LIMIT_REPLY={outcome['after_limit']}")
+    if is_check:
+        print('CHECK_RESULT='+(outcome['check'] or 'INCOMPLETE'))
+    tag='JACOB_CHECK_SAVED' if is_check else 'NATURAL_TRIAL_SAVED'
+    print(f"{tag} turns={outcome['turns']} end={outcome['end']} STOCK_RESTORE=confirmed")
     print(f"ARCHIVE={dest} MANIFEST={lines[3]}")
 
 
@@ -245,6 +306,7 @@ def monitor(ssh,run,files):
     last=''
     diagnostic=False
     last_action=0
+    last_session=0
     while True:
         lines=progress(ssh,run).splitlines()
         check(lines,'no_status')
@@ -258,7 +320,10 @@ def monitor(ssh,run,files):
             if m and m[1]!=seen:
                 seen=m[1]
                 if m[2]=='ARMED':
-                    print('Скажите только «Джейкоб». Сразу после двух нот произнесите «Сирень. Какое слово я сказала первым?»',flush=True)
+                    if 'CHECK_NATIVE' in lines or 'CHECK_BRIDGE' in lines:
+                        print('Скажите «Джейкоб». После сигнала произнесите указанную выше тестовую фразу.',flush=True)
+                    else:
+                        print('Скажите только «Джейкоб». Сразу после двух нот произнесите «Сирень. Какое слово я сказала первым?»',flush=True)
                     if 'BUTTON_AVAILABLE' in lines:
                         print('Если нет сигнала, коснитесь средней кнопки между − и +.',flush=True)
                     else:
@@ -266,14 +331,24 @@ def monitor(ssh,run,files):
                 else:
                     if 'CUE_LED' in lines: print('Готовность показывает зелёное кольцо.',flush=True)
                     if 'CUE_TERMINAL' in lines: print('Звук и кольцо недоступны. Следите за подсказкой.',flush=True)
-                    print('Можно говорить без обращения. Выход — «Джейкоб, закончили» или тишина 30 секунд.',flush=True)
+                    if 'MEMORY_FIRST_CLOSED' in lines:
+                        print('Первое соединение закрыто. Теперь без обращения — «'+ASK+'»',flush=True)
+                    elif 'CHECK_NATIVE' not in lines and 'CHECK_BRIDGE' not in lines:
+                        print('Можно говорить без обращения. Выход — «Джейкоб, закончили» или тишина 30 секунд.',flush=True)
             if m and m[2]=='ARMED' and not diagnostic:
                 for item in lines[2:]:
                     if re.fullmatch(r'BOUNDARY_TG006_BLOCKED peak=-?[0-9.]+ required_gt=[0-9.]+',item) and 'ARMED' in lines:
                         print(item,flush=True)
                         diagnostic=True
             for item in lines[1:]:
-                action=re.fullmatch(r'ACTION ([0-9]+) ((?:(?:LAMP|BACKLIGHT|OTHER)_(?:ON|OFF)|VOLUME|ALARM)_[A-Z_]+)',item)
+                session=re.fullmatch(r'SESSION ([0-9]+) (CONTEXT_LIMIT_EXPLICIT|WAIT_NEW_QUESTION|NEW_SESSION_REPLIED|SESSION_CHANGED)',item)
+                if session and int(session[1])>last_session:
+                    last_session=int(session[1])
+                    if session[2]=='WAIT_NEW_QUESTION':
+                        print('Связь прервалась. После сигнала задайте следующий вопрос. Предыдущий автоматически не повторяется.',flush=True)
+                    else:
+                        print(session[2],flush=True)
+                action=re.fullmatch(r'ACTION ([0-9]+) ((?:(?:LAMP|BACKLIGHT2?|OTHER)_(?:ON|OFF)|VOLUME|ALARM)_[A-Z_]+)',item)
                 if action and int(action[1])>last_action:
                     last_action=int(action[1])
                     label=action[2]
@@ -281,6 +356,7 @@ def monitor(ssh,run,files):
                     if label.endswith('_ALREADY'): explanation=' Устройство уже в этом состоянии.'
                     if label.endswith('_PARTIAL'): explanation=' Подтверждение получено не от всех устройств.'
                     if label.endswith('_AUTH'): explanation=' Проверьте разрешение Яндекса через --home.'
+                    if label.endswith('_AMBIGUOUS'): explanation=' Уточните, какую подсветку, или скажите «обе подсветки».'
                     if label.endswith('_UNBOUND'): explanation=' Свет не выбран. Настройте --home.'
                     if label.endswith('_VERIFIED') and not label.startswith('VOLUME'): explanation=' Яндекс подтвердил состояние.'
                     print(label+explanation,flush=True)
@@ -294,12 +370,16 @@ def main():
     os.umask(0o077)
     parser=argparse.ArgumentParser(description=__doc__)
     modes=parser.add_mutually_exclusive_group(required=True)
-    for name in ['install','trial','status','rollback','home','forget-home']:
+    for name in ['install','trial','status','rollback','home','forget-home','memory-check','note-check','remember','notes','forget-note']:
         modes.add_argument('--'+name,action='store_true')
     for name in ['resume']:
         modes.add_argument('--'+name,metavar='ID')
     parser.add_argument('--host')
     args=parser.parse_args()
+    for mode in ('remember','notes','forget_note'):
+        if getattr(args,mode):
+            private_notes(HOME,mode)
+            return
     if args.home:
         setup_home(HOME)
         return
@@ -337,15 +417,20 @@ fi"""))
     run=args.resume or secrets.token_hex(12)
     check(re.fullmatch('[a-f0-9]{24}',run),'invalid_id')
     files=kit(baseline())
+    if not args.resume:
+        prepare_phone(files)
     if args.install:
         install(ssh,files)
         print('INSTALLED_ONLY=1  Голосовой тест не запущен. Настройки автозапуска не менялись.')
         return
     if not args.resume:
         owner=json.loads(config())
-        home=trial_home(HOME)
-        if home:
-            owner['home']=home
+        if args.memory_check or args.note_check:
+            owner['probe']=make_probe(args.note_check)
+        else:
+            home=trial_home(HOME)
+            if home:
+                owner['home']=home
         secret=json.dumps(owner,ensure_ascii=False,separators=(',',':')).encode()
         check(len(secret)<=8192,'owner_file_size')
         print('Прервать пробу — Ctrl+C. Подождите подтверждения возврата Алисы.',flush=True)

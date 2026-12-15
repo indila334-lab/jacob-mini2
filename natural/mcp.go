@@ -52,10 +52,15 @@ func (w *wire) discover(ctx context.Context, ev event) (forward bool, err error)
 			tools = append(tools, map[string]any{"name": receiptTool,
 				"description": "При просьбе включить или выключить свет, лампу, подсветку, изменить громкость или будильник, сначала узнай результат текущей команды. Повтори его кратко. Не придумывай успех. Это только чтение.",
 				"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}})
+			if w.noteTest {
+				tools = append(tools, map[string]any{"name": noteTool,
+					"description": "Только при явной просьбе прочитать выбранную заметку. Прочитай ровно два полученных слова, без добавлений.",
+					"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}})
+			}
 		}
 		return false, w.rpc(ctx, r, map[string]any{"tools": tools}, 0)
 	case "tools/call":
-		if r.Params.Name != receiptTool || len(r.Params.Arguments) != 0 {
+		if (r.Params.Name != receiptTool && !(w.noteTest && r.Params.Name == noteTool)) || len(r.Params.Arguments) != 0 {
 			return false, w.rpc(ctx, r, nil, -32602)
 		}
 		return true, nil
@@ -67,7 +72,7 @@ func (w *wire) discover(ctx context.Context, ev event) (forward bool, err error)
 }
 func (w *wire) report(ctx context.Context, ev event, status string) (bool, error) {
 	r := ev.RPC
-	if r == nil || r.Method != "tools/call" || r.Params.Name != receiptTool || len(r.Params.Arguments) != 0 {
+	if r == nil || r.Method != "tools/call" || (r.Params.Name != receiptTool && !(w.noteTest && r.Params.Name == noteTool)) || len(r.Params.Arguments) != 0 {
 		return false, nil
 	}
 	sent := status != ""

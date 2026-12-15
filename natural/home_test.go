@@ -193,3 +193,79 @@ func TestMasterNoCloud(t *testing.T) {
 		}
 	}
 }
+
+// Fixture for three independent circuits. No device ID or room name is real.
+func TestHomeIndependentCircuits(t *testing.T) {
+	cfg := &homeConfig{Token: "fixture", Lights: map[string][]lightRef{}, Words: map[string]string{"первый набор": "lamp", "второй набор": "extra1", "пару": "extra2", "левую ленту": "backlight", "правую ленту": "backlight2"}}
+	for name, ids := range map[string]string{"lamp": "abc", "extra1": "def", "extra2": "gh", "backlight": "i", "backlight2": "j"} {
+		for _, id := range ids {
+			cfg.Lights[name] = append(cfg.Lights[name], lightRef{string(id), "devices.types.light"})
+		}
+	}
+	var writes []string
+	state := map[string]bool{}
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" {
+			id := strings.TrimPrefix(r.URL.Path, "/devices/")
+			fmt.Fprintf(w, `{"status":"ok","state":"online","id":%q,"type":"devices.types.light","capabilities":[{"type":%q,"retrievable":true,"state":{"instance":"on","value":%v}}]}`, id, onOff, state[id])
+			return
+		}
+		var req struct {
+			Devices []struct {
+				ID      string
+				Actions []struct{ State actionState }
+			}
+		}
+		if r.URL.Path != "/devices/actions" || json.NewDecoder(r.Body).Decode(&req) != nil {
+			t.Error("wrong request")
+			return
+		}
+		ids := ""
+		var items []string
+		for _, d := range req.Devices {
+			ids += d.ID
+			state[d.ID] = *d.Actions[0].State.Value
+			items = append(items, fmt.Sprintf(`{"id":%q,"capabilities":[{"type":%q,"state":{"instance":"on","action_result":{"status":"DONE"}}}]}`, d.ID, onOff))
+		}
+		writes = append(writes, ids)
+		fmt.Fprintf(w, `{"status":"ok","devices":[%s]}`, strings.Join(items, ","))
+	}))
+	defer srv.Close()
+	h := homeClient(cfg, func() bool { return true })
+	h.root = srv.URL
+	h.http.Transport = srv.Client().Transport
+	for _, verb := range []string{"Включи ", "Выключи "} {
+		for _, target := range []string{"первый набор", "второй набор", "пару"} {
+			result := ""
+			h.control(t.Context(), verb+target, func(s string) { result = s })
+			if !strings.HasSuffix(result, "_VERIFIED") {
+				t.Fatal(verb, target, result)
+			}
+		}
+	}
+	if got := strings.Join(writes, ","); got != "abc,def,gh,abc,def,gh" {
+		t.Fatal(got)
+	}
+	t.Log("six separate requests, group sizes 3 + 3 + 2, checked each member in both directions")
+	for _, text := range []string{"Включи подсветку", "Включи лампу и подсветку"} {
+		h.control(t.Context(), text, func(s string) {
+			if !strings.HasSuffix(s, "_AMBIGUOUS") {
+				t.Error(s)
+			}
+		})
+		if len(writes) != 6 {
+			t.Fatal("ambiguous request changed state")
+		}
+	}
+	for _, text := range []string{"Включи левую ленту", "Включи правую ленту", "Выключи обе подсветки", "Включи обе подсветки", "Выключи первую подсветку", "Выключи вторую подсветку"} {
+		h.control(t.Context(), text, func(s string) {
+			if !strings.HasSuffix(s, "_VERIFIED") {
+				t.Error(s)
+			}
+		})
+	}
+	if got := strings.Join(writes[6:], ","); got != "i,j,ij,ij,i,j" {
+		t.Fatal(got)
+	}
+	t.Log("two individual light strips and a shared command, ambiguity handled without sending actions")
+}

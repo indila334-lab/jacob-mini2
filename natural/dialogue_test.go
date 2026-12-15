@@ -214,7 +214,7 @@ func TestConversation(t *testing.T) {
 				mem := &fakeMemory{}
 				e := engine{
 					allowed: func() bool { return true },
-					memory:  MemoryHooks{Identity: Identity{Agent: "test"}, Backend: mem, Restorer: mem},
+					memory:  MemoryHooks{Identity: Identity{Agent: "test"}, Backend: mem, Restorer: mem, SelectedCue: "fixture", Select: func(x Exchange) (Exchange, bool) { return x, true }},
 					notice: func(s string) {
 						if strings.Contains(s, "synthetic") {
 							t.Fatal("speech logged")

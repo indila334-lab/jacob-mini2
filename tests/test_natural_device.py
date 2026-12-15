@@ -21,7 +21,7 @@ if [ "$1" = serve ]; then
  while :; do sleep 0.3; done
 fi
 sleep 0.6
-printf '{"run":"%s","release":"%s","turns":18,"end":"IDLE","finished_utc":"2026-01-01T00:00:00Z","trigger":"NAME","cue":"CUE_NOTES","first_frame":"FIRST_FRAME_MS=33","probe":"PROBE_MATCH","light_changes":"1010","extra_changes":2,"volume":false}\\n' "$3" "$4" > "$d/outcome.json"
+printf '{"run":"%s","release":"%s","turns":18,"end":"IDLE","finished_utc":"2026-01-01T00:00:00Z","trigger":"NAME","cue":"CUE_NOTES","first_frame":"FIRST_FRAME_MS=33","probe":"PROBE_MATCH","light_changes":"101001","extra_changes":2,"volume":false,"context_limits":0,"new_sessions":1,"other_ends":1,"after_limit":0,"check":""}\\n' "$3" "$4" > "$d/outcome.json"
 '''
 
 class NaturalDevice(unittest.TestCase):
