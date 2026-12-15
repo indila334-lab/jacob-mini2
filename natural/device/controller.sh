@@ -61,7 +61,7 @@ while ! stock_down && [ "$n" -lt 8 ]; do sleep 1; n=$((n+1)); done
 stock_down || fail stock_busy
 [ "$(cat /proc/asound/card0/pcm0p/sub0/status)" = closed ] || fail alsa_busy
 memory 30000 || fail low_after_stop
-if grep -q '  expand.sh$' "$v/SHA256SUMS"; then
+if grep -q '  expand[.]sh$' "$v/SHA256SUMS"; then
  sh "$v/expand.sh" --expand "$d" || fail expand
 else
  gzip -dc "$v/agent.gz" > "$d/agent" || fail expand

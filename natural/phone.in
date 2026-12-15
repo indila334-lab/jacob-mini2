@@ -161,10 +161,7 @@ def baseline():
     folder = HOME / 'jacob-working/r5' / ('baseline-' + PINNED['run'])
     info = verify_r5(folder)
     check(info['manifest'] == PINNED['manifest_sha256'] and info['result'] == PINNED['result_sha256'], 'R5_pin')
-    # Preserve the accepted bytes without moving them. Recheck before any new installation.
-    for path in folder.rglob('*'):
-        path.chmod(0o500 if path.is_dir() else 0o400)
-    folder.chmod(0o500)
+    # Read-only fallback. Leave the accepted copy and its modes untouched.
     print('R5_PINNED=' + info['run'], flush=True)
     return (folder / 'bin/pcm-output-armhf').read_bytes()
 
