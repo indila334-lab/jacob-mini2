@@ -14,7 +14,7 @@ from unittest.mock import patch
 from contextlib import redirect_stdout, redirect_stderr
 import zipfile
 
-from natural.fit.build import HERE, manifest, original, unpack, sha
+from natural.fit.build import HERE, light_agent, manifest, original, unpack, sha
 from natural.fit.delta import decode
 import test_natural_device as model
 
@@ -31,6 +31,22 @@ def load():
     return entries, files, pins, sums
 
 
+def expected_agent(entries,files,ready):
+    profile=json.loads(files['params.json'])['profile']
+    if profile=='mini2-jacob-ready-fit':
+        return gzip.decompress(ready['agent.gz'])
+    if profile!='mini2-jacob-light':
+        raise ValueError('unknown compact release')
+    with tempfile.TemporaryDirectory() as tmp:
+        root=Path(tmp)
+        (root/'wake').mkdir()
+        for key,data in entries.items():
+            path=key.removeprefix('source/natural/')
+            if path in ('go.mod','go.sum','wake/jacob.f32') or ('/' not in path and path.endswith('.go')):
+                (root/path).write_bytes(data)
+        return light_agent(root,root/'agent')
+
+
 class ReadyStorage(unittest.TestCase):
     def test_exact_published_ready_and_voice(self):
         entries, files, pins, sums = load()
@@ -45,7 +61,7 @@ class ReadyStorage(unittest.TestCase):
         self.assertEqual(files['voice-agent.gz'],voice['agent.gz'])
         self.assertEqual(files['voice-capture'],voice['capture'])
         self.assertEqual(json.loads(files['params.json'])['service_activation'],'locked')
-        for k,old,new in [('agent',gzip.decompress(voice['agent.gz']),gzip.decompress(ready['agent.gz'])),
+        for k,old,new in [('agent',gzip.decompress(voice['agent.gz']),expected_agent(entries,files,ready)),
                           ('capture',voice['capture'],ready['capture'])]:
             self.assertEqual(decode(old,files[k+'.diff.gz']),new)
             self.assertEqual(files[k+'.sha256'],(sha(new)+'\n').encode())
@@ -53,7 +69,7 @@ class ReadyStorage(unittest.TestCase):
 
     @unittest.skipUnless(QEMU,'needs qemu-arm')
     def test_arm_stream_and_corrupt_reference(self):
-        _,files,_,_=load()
+        entries,files,_,_=load()
         ready,_=original('Ready')
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
@@ -75,7 +91,7 @@ class ReadyStorage(unittest.TestCase):
             (root/'work').mkdir()
             self.assertEqual(run('--check').returncode,0)
             self.assertEqual(run('--expand','work').returncode,0)
-            self.assertEqual((root/'work/agent').read_bytes(),gzip.decompress(ready['agent.gz']))
+            self.assertEqual((root/'work/agent').read_bytes(),expected_agent(entries,files,ready))
             self.assertEqual((root/'work/capture').read_bytes(),ready['capture'])
             self.assertNotEqual(run('--expand','work').returncode,0)
             (root/'voice-agent.gz').write_bytes(files['voice-agent.gz'][:32])
@@ -150,7 +166,8 @@ class FitInstaller(unittest.TestCase):
         with redirect_stdout(io.StringIO()) as log:
             a['install'](self.ssh,self.files)
         self.assertIn('available_2504_required_'+str(self.meta['required_kib_with_shared_files']),log.getvalue())
-        self.assertIn('READY_BINARIES_VERIFIED=2',log.getvalue())
+        marker='LIGHT' if json.loads(self.files['params.json'])['profile']=='mini2-jacob-light' else 'READY'
+        self.assertIn(marker+'_BINARIES_VERIFIED=2',log.getvalue())
         self.assertEqual(self.checkpoint,before(self.old))
         for name in self.meta['shared_files']:
             self.assertTrue((self.v/name).samefile(self.old/name.removeprefix('voice-')))
@@ -161,6 +178,31 @@ class FitInstaller(unittest.TestCase):
             a['install'](self.ssh,self.files)
         self.assertIn('NATURAL_REUSE=',log.getvalue())
         subprocess.run(['sha256sum','-c','SHA256SUMS'],cwd=self.v,check=True,capture_output=True)
+
+    def test_light_preserves_installed_fit_and_previous_snapshots(self):
+        if json.loads(self.files['params.json'])['profile']!='mini2-jacob-light':
+            self.skipTest('Light only')
+        previous=json.loads((HERE/'fit-release.json').read_text())
+        fit=self.base/'versions'/previous['release']
+        fit.mkdir(parents=True)
+        (fit/'sentinel').write_bytes(b'protected')
+        fit_state=before(fit)
+        fake_space(self.root, 2504-previous['required_kib_with_shared_files'])
+        with redirect_stdout(io.StringIO()):
+            self.app['install'](self.ssh,self.files)
+        self.assertNotEqual(self.v,fit)
+        self.assertTrue(self.v.is_dir())
+        self.assertEqual(before(fit),fit_state)
+        self.assertEqual(before(self.old),self.checkpoint)
+        self.assertFalse((self.base/'enabled').exists())
+        self.assertFalse((self.base/'active').exists())
+        help_for=self.app['light_help']
+        self.assertIn('группу',help_for('LAMP_ON_AMBIGUOUS'))
+        self.assertIn('подсветку',help_for('BACKLIGHT_OFF_AMBIGUOUS'))
+        self.assertIn('не отправлена',help_for('BACKLIGHT_ON_FORMAT'))
+        self.assertIn('перед повтором',help_for('BACKLIGHT_ON_ACTION_NETWORK'))
+        self.assertIn('после команды',help_for('BACKLIGHT2_ON_CHECK_AUTH'))
+        self.assertEqual('',help_for('BACKLIGHT_ON_PRIVATE_TEXT'))
 
     def test_wrong_base_or_short_flash_never_publishes(self):
         for kib in (self.meta['required_kib_with_shared_files']-1,2504):

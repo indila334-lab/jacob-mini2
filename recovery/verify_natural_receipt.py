@@ -13,6 +13,7 @@ import sys
 import zipfile
 
 NATURAL = Path(__file__).resolve().parents[1]/'natural'
+PROFILES = ('voice','ready','fit','light')
 
 
 def sha(data):
@@ -24,7 +25,7 @@ def inventory(hashes):
 
 
 def compare(profile, result, manifest, phone, files):
-    if profile not in ('voice','ready','fit'):
+    if profile not in PROFILES:
         raise ValueError('unknown_release')
     if not all(re.fullmatch(r'[0-9a-f]{64}',s) for s in (result,manifest,phone)):
         raise ValueError('invalid_digest')
@@ -54,7 +55,7 @@ def compare(profile, result, manifest, phone, files):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('profile',choices=('voice','ready','fit'))
+    parser.add_argument('profile',choices=PROFILES)
     for name in ('result','manifest','phone'):
         parser.add_argument('--'+name,required=True)
     parser.add_argument('--files',type=int,required=True)

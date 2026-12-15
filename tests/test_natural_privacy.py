@@ -145,6 +145,23 @@ class LocalOnly(unittest.TestCase):
             self.assertFalse((folder/'agent.gz').samefile(dest/'agent.gz'))
             self.assertEqual((dest/'agent.gz').read_bytes(),files['agent.gz'])
 
+    def test_name_is_prompted_before_notes_and_only_reminded_while_armed(self):
+        a = self.app
+        missed = 'ACTIVE\n1 ARMED\nBUTTON_AVAILABLE\nBOUNDARY_TG006_BLOCKED peak=2.89 required_gt=3.00\n'
+        snapshots = iter(['ACTIVE\nTURN_1','ACTIVE\n1 ARMED\nBUTTON_AVAILABLE\nARMED',
+                          missed+'ARMED',missed+'ARMED',missed+'VOICE 6 BUTTON\nBUTTON',
+                          'ACTIVE\n8 READY\nVOICE 6 BUTTON\nVOICE 7 CUE_NOTES\nCUE_NOTES\nREADY',
+                          'ACTIVE\n8 READY\nVOICE 10 QUESTION\nQUESTION','ENDED\nrestore=confirmed'])
+        a['progress']=lambda *_:next(snapshots)
+        with redirect_stdout(io.StringIO()) as out, patch('time.sleep',lambda *_:None),self.assertRaisesRegex(SystemExit,'confirmed'):
+            a['monitor']([], '0'*24,{})
+        text=out.getvalue()
+        markers=('ЖДУ ИМЯ','До имени звука нет','Имя пока не распознано','Сработала средняя кнопка','Слушаю.','QUESTION')
+        for marker in markers:
+            self.assertEqual(text.count(marker),1,text)
+        self.assertEqual([text.index(m) for m in markers], sorted(text.index(m) for m in markers))
+        self.assertNotIn('2.89',text)
+
     def test_quiet_rearm_feedback_and_no_reordered_session(self):
         a=self.app
         samples=iter([

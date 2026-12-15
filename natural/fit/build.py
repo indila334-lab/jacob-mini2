@@ -1,4 +1,5 @@
-"""Repack the pinned Ready binaries. No rebuild or execution of the two voice programs."""
+"""Fit stores the pinned Ready binaries. Light builds a new Go agent for its own release."""
+import argparse
 import ast
 import base64
 import gzip
@@ -6,6 +7,7 @@ import hashlib
 from importlib.metadata import distribution
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -64,11 +66,23 @@ def original(name):
     return files, contents
 
 
-def build(out):
+def light_agent(src, dest):
+    env = dict(os.environ, CGO_ENABLED='0', GOOS='linux', GOARCH='arm', GOARM='7',
+               GOWORK='off', GOFLAGS='')
+    if subprocess.check_output(['go','env','GOVERSION'],cwd=src,env=env,text=True).strip() != 'go1.27.5':
+        raise ValueError('Go version')
+    subprocess.run(['go','build','-mod=readonly','-trimpath','-buildvcs=false',
+                    '-ldflags=-s -w -buildid=', '-o',dest,'.'], cwd=src, env=env,check=True)
+    return dest.read_bytes()
+
+
+def build(out, *, light=False):
     out.mkdir(parents=True,exist_ok=True)
+    if out.resolve()==(HERE/'termux').resolve():
+        raise ValueError('use a separate staging directory')
     old, _ = original('Voice')
     ready, contents = original('Ready')
-    agent = gzip.decompress(ready['agent.gz'])
+    agent = light_agent(HERE,out/'agent') if light else gzip.decompress(ready['agent.gz'])
     capture = ready['capture']
     if subprocess.check_output(['zig','version'],text=True).strip() != '0.14.1':
         raise ValueError('zig version')
@@ -78,7 +92,7 @@ def build(out):
            'voice-agent.gz':old['agent.gz'], 'voice-capture':old['capture'],
            'agent.diff.gz':encode(gzip.decompress(old['agent.gz']),agent),
            'capture.diff.gz':encode(old['capture'],capture)}
-    program = package(agent, capture, fit=fit).encode()
+    program = package(agent, capture, fit=fit, light=light).encode()
     files, pins, inventory = unpack(program)
     if pins['pcm-output-armhf'] != json.loads(contents['release.json'])['sha256']['pcm-output-armhf']:
         raise ValueError('player')
@@ -102,12 +116,23 @@ def build(out):
                  'fit/build.py','fit/compose.c','fit/expand.sh','fit/delta.py','fit/README.md'):
         contents['source/natural/'+name] = (HERE/name).read_bytes()
     contents['source/tests/test_ready_fit.py'] = (HERE.parent/'tests/test_ready_fit.py').read_bytes()
+    if light:
+        # Replace the Ready Go sources in the public inventory, plus the two
+        # new tests. No phone-side files or untracked sources are packed.
+        for name in ('mixed_light_test.go','pause_test.go'):
+            contents['source/natural/'+name] = (HERE/name).read_bytes()
+        for key in list(contents):
+            if key.startswith('source/natural/') and key.endswith('.go'):
+                contents[key] = (HERE.parent/key.removeprefix('source/')).read_bytes()
+        contents['source/recovery/verify_natural_receipt.py'] = (HERE.parent/'recovery/verify_natural_receipt.py').read_bytes()
+        contents['source/tests/test_natural_privacy.py'] = (HERE.parent/'tests/test_natural_privacy.py').read_bytes()
     ziglib = Path(json.loads(subprocess.check_output(['zig','env']))['lib_dir'])
     contents['licenses/musl.txt'] = (ziglib/'libc/musl/COPYRIGHT').read_bytes()
     contents['licenses/zig.txt'] = (ziglib.parent/'LICENSE').read_bytes()
     contents['licenses/bsdiff4.txt'] = distribution('bsdiff4').read_text('LICENSE').encode()
     contents['SHA256SUMS'] = manifest(contents)
-    target = out/'Jacob-Fit.zip'
+    name = 'Light' if light else 'Fit'
+    target = out/('Jacob-'+name+'.zip')
     with zipfile.ZipFile(target,'w') as archive:
         for name, body in sorted(contents.items()):
             entry = zipfile.ZipInfo(name)
@@ -117,9 +142,13 @@ def build(out):
         if archive.testzip() is not None or {k:archive.read(k) for k in archive.namelist()} != contents:
             raise ValueError('published inventory')
     info['termux_zip_sha256'] = sha(target.read_bytes())
-    (out/'fit-release.json').write_text(json.dumps(info,indent=2,sort_keys=True)+'\n')
+    (out/(target.stem.removeprefix('Jacob-').lower()+'-release.json')).write_text(json.dumps(info,indent=2,sort_keys=True)+'\n')
     print(target.name,info['termux_zip_sha256'],info['release'],required,'KiB')
 
 
 if __name__ == '__main__':
-    build(Path(sys.argv[1]).resolve())
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('out',type=Path)
+    parser.add_argument('--light',action='store_true')
+    args=parser.parse_args()
+    build(args.out.resolve(),light=args.light)

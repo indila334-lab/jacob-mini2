@@ -1,6 +1,8 @@
-# Jacob Fit · хранение Ready на красной Mini 2
+# Хранение Fit и Light на красной Mini 2
 
 Экран Termux показал 2504 КиБ свободного места в `/data/opt` при расчёте 4044 КиБ для Ready. Версия Fit сохраняет точные программы Ready и проигрыватель, которые можно проверить по [исходной описи](../ready-release.json). Из-за нового способа хранения у комплекта собственный номер выпуска. Оба исходных ZIP остаются без изменений.
+
+Light собирает обновлённый агент Go, сохраняет точную программу захвата Ready и пользуется тем же форматом. Прежняя [опись Fit](../fit-release.json) и каталог Fit остаются отдельными.
 
 ## Размещение
 
@@ -11,11 +13,11 @@
 
 ## Сборка из корня ветки
 
-Нужны Python 3.12, Zig 0.14.1 и `bsdiff4==1.2.6` только на компьютере сборки. Оригинальные ZIP Voice и Ready из репозитория читаются после сверки их SHA-256. Файлы агента и захвата повторно компилировать не нужно.
+Нужны Python 3.12, Zig 0.14.1 и `bsdiff4==1.2.6` только на компьютере сборки. Оригинальные ZIP Voice и Ready из репозитория читаются после сверки их SHA-256. Для Light дополнительно нужен Go 1.27.5. Тест собирает агент из исходников, взятых прямо из готового ZIP, и сравнивает байты с результатом восстановления. Для повторения прежней сборки Fit используйте её [закреплённую версию](https://github.com/indila334-lab/jacob-mini2/tree/fb44d168f075afd70ebf696bd437ca014c14a0fb).
 
 ```sh
-python3 natural/fit/build.py /tmp/jacob-fit-build
-JACOB_FIT_ZIP=/tmp/jacob-fit-build/Jacob-Fit.zip PYTHONPATH=tests python3 -m unittest -v test_ready_fit
+python3 natural/fit/build.py --light /tmp/jacob-light-build
+JACOB_FIT_ZIP=/tmp/jacob-light-build/Jacob-Light.zip PYTHONPATH=tests python3 -m unittest -v test_ready_fit
 ```
 
 Для исполнения ARM-помощника на компьютере задайте путь к `qemu-arm` через `JACOB_TEST_QEMU`, для BusyBox — `JACOB_TEST_BUSYBOX`. Без эмулятора не заявлять испытание ARM. В `delta.py` есть дополнительный декодер на Python, для которого библиотека bsdiff4 не требуется.

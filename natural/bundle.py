@@ -15,7 +15,9 @@ HERE = Path(__file__).resolve().parent
 RECOVERY = HERE.parent / 'recovery'
 
 
-def package(agent, capture, *, fixture=False, fit=None):
+def package(agent, capture, *, fixture=False, fit=None, light=False):
+    if light and fit is None:
+        raise ValueError('Light requires the compact layout')
     fromfile = (RECOVERY / 'phone.py.in').read_text()
     # Reuse the exact validated Termux SSH/config helpers. Neither the old
     # controller nor its payload or opt-in modes belong on the new device.
@@ -54,6 +56,13 @@ def package(agent, capture, *, fixture=False, fit=None):
         subprocess.run(['sh','-n'], input=payload['expand.sh'], check=True)
         params = json.loads(payload['params.json'])
         params.update(profile='mini2-jacob-ready-fit', storage='JFI1 stream from immutable Voice-5 files')
+        if light:
+            params.update(profile='mini2-jacob-light',
+                          wake_extra_offsets_ms=[20,40], wake_extra_min_logit_exclusive=4.0,
+                          wake_extra_candidate_logit_exclusive=0, wake_extra_candidate_steps=3,
+                          sparse_pause=dict(max_isolated_slices=2,slice_ms=20,prior_sustained=True,
+                                            spacing_ms=120,leading_quiet_ms=120,trailing_quiet_ms=300),
+                          home_response='decode only on_off, require one readable boolean and per-device DONE')
         payload['params.json'] = (json.dumps(params, indent=2, ensure_ascii=False)+'\n').encode()
     pins = {k:hashlib.sha256(v).hexdigest() for k,v in payload.items()}
     pins['pcm-output-armhf']='0948f9ffda5ca75d44a4d9a4ce410abdbe6f68653a20dab750f38da12a30267c'

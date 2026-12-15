@@ -1,0 +1,58 @@
+{
+  "file_bytes": {
+    "SHA256SUMS": 1182,
+    "agent.diff.gz": 375577,
+    "agent.sha256": 65,
+    "archive.sh": 1582,
+    "capture.diff.gz": 28117,
+    "capture.sha256": 65,
+    "common.sh": 4271,
+    "compose": 3968,
+    "controller.sh": 3584,
+    "expand.sh": 893,
+    "guardian.sh": 953,
+    "manager.sh": 6772,
+    "params.json": 2169,
+    "pcm-output-armhf": 875164,
+    "voice-agent.gz": 3365206,
+    "voice-capture": 700488
+  },
+  "hardware_verified": false,
+  "installer_sha256": "7c47073cf8c0373415445b4fed6bc6f6bc7f2be8153e1da20463febc712a1bb2",
+  "original_zip_sha256": {
+    "Ready": "1f9e1e46a461fedb40d78c550a2a1f0f6780b09f1437b727d22925b77172cdb8",
+    "Voice": "b551fd03ae5fe4766cedd44ab3b529f3795d285d929e87a66e12a26f1da32e35"
+  },
+  "payload_bytes": 5370056,
+  "release": "6befd92a845bb17ddc4855b907874533a16ebb920bda3d985555845f89c1eff5",
+  "required_kib_with_shared_files": 472,
+  "runtime_sha256": {
+    "agent": "bf9d34daffa65f64175baf31bdf335ed1561ede474b112042f7480aa3a69cad1",
+    "capture": "3df233a800007d0439734cc7f63dd5b4f5e87ef54189cbcf0a8550a3f503fb9e"
+  },
+  "sha256": {
+    "agent.diff.gz": "69224b4e90a13fbea8fc10d2825128bb3487a16c91c38acf4852246750106f42",
+    "agent.sha256": "619874ebe0ded0a1f050201ad5aaa0ed538a2226ad9d5f5a26a3ee40af866c10",
+    "archive.sh": "6a1c8fb19bbcdf7c6eb2f3351565c049581ccff33e5c67d0f7548a1348d50942",
+    "capture.diff.gz": "07e246591735511a2eebd9ccf4653ed10c8199dba5f48a316856dc7c2b16f7dc",
+    "capture.sha256": "8205394d140003383e3fce190189e8bac9d71261375485ad1ea25f05324caa2c",
+    "common.sh": "93af3799972376fb64d92485ed1ebe64cc97797dd50e712866c8396246ee2ec7",
+    "compose": "d4691d3d8fda009493119473b88c91581d1f7dbd18811768a8e832f437df2c4f",
+    "controller.sh": "44cba0fcfb51346e44097ed1c56f1e5841c37a026772b5d0eb0028c647a58118",
+    "expand.sh": "cd641fa054c0968feafcfffd96f9ff2f2c29df6fec71e0bf0baa57840d1d80c2",
+    "guardian.sh": "b839948162f4c32f10e284980d5f2d79d8aff0d60beb8cfccefefe9abaf0a4f5",
+    "manager.sh": "d513d14e749581e6a250eb93af5f9a8e26195d09eed95856a72168bd603c5919",
+    "params.json": "d644bb4004b73534b30e120220e8b89070afd4f99ad049165d43733f659fd5ee",
+    "pcm-output-armhf": "0948f9ffda5ca75d44a4d9a4ce410abdbe6f68653a20dab750f38da12a30267c",
+    "voice-agent.gz": "9435e5167b0228cd4cd8fed0391e80780435fe5c3762d14561f31495876ddf31",
+    "voice-capture": "35af108eab0330e7b54db7e728376e3d3d3a1ad556fb19d5ebf5f1535b60d34e"
+  },
+  "shared_files": [
+    "voice-agent.gz",
+    "voice-capture",
+    "pcm-output-armhf"
+  ],
+  "status": "candidate",
+  "termux_local_dependency": "verified Voice-5, Natural-6 or R5 pcm-output-armhf",
+  "termux_zip_sha256": "df084fea985537cf801c745c0dfb6d227f7e6099bfdb5c76a230a83156c6808a"
+}

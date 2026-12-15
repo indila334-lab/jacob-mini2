@@ -18,14 +18,20 @@ class Receipt(unittest.TestCase):
             self.assertEqual(expected,(self.original/name).read_bytes())
 
     def test_cannot_substitute_fit_for_voice_or_a_different_result(self):
-        for key,value in [('profile','fit'),('profile','ready'),('manifest','0'*64),
+        for key,value in [('profile','fit'),('profile','light'),('profile','ready'),('manifest','0'*64),
                           ('phone','0'*64),('result','0'*64),('files',21),('result','wrong')]:
             with self.subTest(key=key),self.assertRaises(ValueError):
                 compare(**{**self.fields,key:value})
 
     def test_fit_layout_with_synthetic_hashes_only(self):
+        self.check_compact('fit')
+
+    def test_light_layout_with_synthetic_hashes_only(self):
+        self.check_compact('light')
+
+    def check_compact(self,profile):
         import hashlib
-        info=json.loads((NATURAL/'fit-release.json').read_text())
+        info=json.loads((NATURAL/(profile+'-release.json')).read_text())
         def digest(data):
             return hashlib.sha256(data).hexdigest()
         def roll(entries):
@@ -41,6 +47,9 @@ class Receipt(unittest.TestCase):
         hashes.update({'MANIFEST.sha256':manifest,'install.py':info['installer_sha256']})
         phone=roll(hashes)
         self.assertEqual(len(hashes)+1,21)
-        compared=compare('fit',dummy,manifest,phone,21)
+        compared=compare(profile,dummy,manifest,phone,21)
+        other='fit' if profile=='light' else 'light'
+        with self.assertRaisesRegex(ValueError,'snapshot_manifest'):
+            compare(other,dummy,manifest,phone,21)
         self.assertIn(b'  capture.diff.gz\n',compared['MANIFEST.sha256'])
         self.assertIn(b'  voice-agent.gz\n',compared['PHONE.sha256'])
