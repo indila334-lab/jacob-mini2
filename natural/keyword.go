@@ -31,14 +31,40 @@ type keyword struct {
 	bank              [spectrumSize/2 + 1][bands]float32
 	weights           [modelFloats]float32
 	a, b              [steps * bands]float32
-	last              float32
+	alignment
+}
+
+// Keep the original 60 ms grid and its score independent. For candidate
+// syllables only, try the same pair test at offsets of 20 and 40 ms.
+// Scores from different grids or across a skipped window never form a pair.
+type alignment struct {
+	last      [3]float32
+	remaining int
+}
+
+func (a *alignment) observe(phase int, score float32) float32 {
+	if phase == 0 {
+		if score > 0 {
+			a.remaining = 3
+		} else if a.remaining > 0 {
+			a.remaining--
+		}
+	} else if a.remaining == 0 {
+		score = -1000
+	}
+	pair := min(a.last[phase], score)
+	a.last[phase] = score
+	return pair
 }
 
 func newKeyword() *keyword {
 	if len(keywordData) != modelFloats*4 {
 		return nil
 	}
-	d := &keyword{last: -1000}
+	d := &keyword{}
+	for i := range d.last {
+		d.last[i] = -1000
+	}
 	for i := range d.weights {
 		d.weights[i] = math.Float32frombits(binary.LittleEndian.Uint32(keywordData[4*i:]))
 	}
@@ -154,10 +180,9 @@ func (d *keyword) score() float32 {
 	return result
 }
 
-// Return the weaker of two adjacent scores. A single spike cannot activate.
-func (d *keyword) push(f *frame) (float32, bool) {
-	var pair float32
-	valid := false
+// Keep NAME_PEAK on the original grid, even when a shifted pair matched.
+func (d *keyword) push(f *frame) wakeScore {
+	result := wakeScore{primary: -1000, shifted: -1000}
 	for _, sample := range f {
 		d.pcm[d.n] = sample
 		d.n++
@@ -176,11 +201,13 @@ func (d *keyword) push(f *frame) (float32, bool) {
 			continue
 		}
 		if d.stride == 0 {
-			score := d.score()
-			pair, valid = min(score, d.last), true
-			d.last = score
+			result.primary = d.observe(0, d.score())
+		} else if d.remaining > 0 {
+			result.shifted = max(result.shifted, d.observe(d.stride, d.score()))
+		} else {
+			d.observe(d.stride, -1000)
 		}
 		d.stride = (d.stride + 1) % 3
 	}
-	return pair, valid
+	return result
 }

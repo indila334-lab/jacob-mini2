@@ -33,7 +33,7 @@ func TestKeywordReference(t *testing.T) {
 	if err = json.Unmarshal(body, &examples); err != nil || len(examples) == 0 {
 		t.Fatal("reference", err)
 	}
-	type counts struct{ pos, hits, neg, falseAlarms int }
+	type counts struct{ pos, hits, neg, falseAlarms, extraHits, extraAlarms int }
 	stats := map[string]counts{}
 	maxDifference := 0.
 	for _, x := range examples {
@@ -43,11 +43,12 @@ func TestKeywordReference(t *testing.T) {
 		}
 		match := newKeyword()
 		peak := float32(-1000)
+		detected := false
 		for len(raw) >= 1920 {
 			f := decodeFrame(raw[:1920])
-			if s, ok := match.push(&f); ok {
-				peak = max(peak, s)
-			}
+			s := match.push(&f)
+			peak = max(peak, s.primary)
+			detected = detected || s.matched()
 			raw = raw[1920:]
 		}
 		diff := math.Abs(float64(peak) - x.Score)
@@ -56,21 +57,28 @@ func TestKeywordReference(t *testing.T) {
 			t.Fatalf("%s: %v vs %v", x.Name, peak, x.Score)
 		}
 		c := stats[x.Mode]
+		if peak > wakeLogit && !detected {
+			t.Fatal("lost original detection", x.Name)
+		}
 		if x.Positive {
 			c.pos++
 			if peak > wakeLogit {
 				c.hits++
+			} else if detected {
+				c.extraHits++
 			}
 		} else {
 			c.neg++
 			if peak > wakeLogit {
 				c.falseAlarms++
+			} else if detected {
+				c.extraAlarms++
 			}
 		}
 		stats[x.Mode] = c
 	}
 	for kind, c := range stats {
-		t.Logf("%s hits=%d/%d false=%d/%d", kind, c.hits, c.pos, c.falseAlarms, c.neg)
+		t.Logf("%s hits=%d+%d/%d false=%d+%d/%d", kind, c.hits, c.extraHits, c.pos, c.falseAlarms, c.extraAlarms, c.neg)
 		if c.hits == 0 || c.falseAlarms == c.neg {
 			t.Fatal("no discrimination")
 		}
@@ -82,7 +90,7 @@ func TestKeywordDigitalSilenceAndGain(t *testing.T) {
 	x, y := newKeyword(), newKeyword()
 	var silence frame
 	for i := 0; i < 30; i++ {
-		if score, ok := x.push(&silence); ok && score > wakeLogit {
+		if x.push(&silence).matched() {
 			t.Fatal("silence")
 		}
 		y.push(&silence)
@@ -94,9 +102,9 @@ func TestKeywordDigitalSilenceAndGain(t *testing.T) {
 			f[j] = int16(math.Round(45 * math.Sin(2*math.Pi*(180*u+200*u*u))))
 			g[j] = f[j] * 256
 		}
-		a, ok := x.push(&f)
-		b, ok2 := y.push(&g)
-		if ok != ok2 || math.Abs(float64(a-b)) > 1.e-4 {
+		a := x.push(&f)
+		b := y.push(&g)
+		if a.matched() != b.matched() || math.Abs(float64(a.primary-b.primary)) > 1.e-4 || math.Abs(float64(a.shifted-b.shifted)) > 1.e-4 {
 			t.Fatal("gain dependent", a, b)
 		}
 	}
@@ -104,12 +112,35 @@ func TestKeywordDigitalSilenceAndGain(t *testing.T) {
 
 type matchAfter int
 
-func (d *matchAfter) push(*frame) (float32, bool) {
+func (d *matchAfter) push(*frame) wakeScore {
 	*d--
 	if *d <= 0 {
-		return wakeLogit + 1, true
+		return wakeScore{primary: wakeLogit + 1}
 	}
-	return -1, true
+	return wakeScore{primary: -1}
+}
+
+func TestNameAlignment(t *testing.T) {
+	for _, v := range []struct {
+		primary, shifted float32
+		want             bool
+	}{
+		{2.89, -1000, false}, {3, 4, false}, {3.01, -1000, true}, {2.89, 4.01, true},
+	} {
+		if (wakeScore{v.primary, v.shifted}).matched() != v.want {
+			t.Fatal("primary / independent rescue", v)
+		}
+	}
+	var a alignment
+	cycle := func(x, y, z float32) bool {
+		return (wakeScore{a.observe(0, x), max(a.observe(1, y), a.observe(2, z))}).matched()
+	}
+	if cycle(1, 6, -5) || cycle(2.89, -3, 6) || !cycle(2.89, -7, 4.5) {
+		t.Fatal("two consecutive scores must come from the same offset")
+	}
+	if cycle(-2, 6, -2) || cycle(-3, -8, 6) || cycle(-1, 6, 6) || cycle(1, 6, 6) {
+		t.Fatal("shifted evidence survived an inactive grid")
+	}
 }
 
 type checkPlayer struct {

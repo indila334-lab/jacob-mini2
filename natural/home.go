@@ -203,7 +203,7 @@ func (h *homeAPI) change(ctx context.Context, refs []lightRef, on bool, changed 
 	// Exactly one request. A lost response must never replay a write.
 	reply, fail := h.request(ctx, "/devices/actions", data)
 	if fail != "" {
-		return fail
+		return "ACTION_" + fail
 	}
 	if len(reply.Devices) != len(batch) {
 		return "PARTIAL"
@@ -226,7 +226,7 @@ func (h *homeAPI) change(ctx context.Context, refs []lightRef, on bool, changed 
 		for {
 			value, fail := h.state(ctx, ref)
 			if fail != "" {
-				return fail
+				return "CHECK_" + fail
 			}
 			if value == on {
 				break
@@ -278,9 +278,20 @@ func (h *homeAPI) control(ctx context.Context, text string, notice func(string))
 	names, on := lightRequest(text)
 	if len(names) == 0 && h != nil {
 		verb, target, _ := strings.Cut(directRequest(text), " ")
-		if name, ok := h.cfg.Words[target]; ok && (verb == "включи" || verb == "выключи") {
-			names = []string{name}
+		if verb == "включи" || verb == "выключи" {
 			on = verb == "включи"
+			if name, ok := h.cfg.Words[target]; ok {
+				names = []string{name}
+			} else if target == "свет" {
+				// "Light" can refer to several rooms. Never guess or claim
+				// the credentials are missing without contacting the API.
+				code := "LAMP_OFF_AMBIGUOUS"
+				if on {
+					code = "LAMP_ON_AMBIGUOUS"
+				}
+				notice(code)
+				return "Уточни, какой свет. Назови лампу, группу или номер подсветки. Ничего не переключено."
+			}
 		}
 	}
 	if len(names) == 0 {
@@ -339,11 +350,38 @@ func (h *homeAPI) control(ctx context.Context, text string, notice func(string))
 		} else if name == "backlight2" {
 			label = "Вторая подсветка"
 		}
-		outcome := "нет подтверждения. Не заявляй об успехе."
+		outcome := "нет подтверждения. " + lightFailure(failure)
 		if failure == "VERIFIED" || failure == "ALREADY" {
-			outcome = "Яндекс сообщает состояние «" + state + "»."
+			if code == "ALREADY" {
+				outcome = "уже " + state + "."
+			} else {
+				outcome = "Яндекс подтвердил состояние «" + state + "»."
+			}
 		}
 		result = append(result, label+" — "+outcome)
 	}
 	return strings.Join(result, " ")
+}
+
+// Only fixed descriptions may leave the device via the receipt tool.
+// In particular, never quote a provider's raw error or a configured alias.
+func lightFailure(code string) string {
+	switch strings.TrimPrefix(strings.TrimPrefix(code, "CHECK_"), "ACTION_") {
+	case "OFFLINE":
+		return "Устройство не в сети."
+	case "AUTH":
+		return "Яндекс отклонил доступ."
+	case "RATE_LIMIT":
+		return "Яндекс ограничил частоту запросов."
+	case "FORMAT", "UNKNOWN":
+		return "Не удалось прочитать состояние света."
+	case "UNBOUND":
+		return "Этот свет ещё не выбран."
+	case "MISMATCH", "NOT_FOUND":
+		return "Проверь выбранный свет в приложении."
+	case "NETWORK", "UNAVAILABLE":
+		return "Не удалось связаться с Яндексом."
+	default:
+		return "Проверь состояние в приложении."
+	}
 }

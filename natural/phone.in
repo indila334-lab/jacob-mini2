@@ -364,12 +364,14 @@ def save_phone(files,run,lines):
 
 VOICE_PHASES = {
     'NAME':'Сработало имя «Джейкоб».',
+    'NAME_SHIFTED':'Имя распознано со сдвигом окна анализа.',
     'BUTTON':'Сработала средняя кнопка.',
     'REINVITE':'Повторяю сигнал готовности.',
     'WAIT_CANCELLED':'Ожидание остановлено кнопкой. Предыдущий звук не повторяю.',
     'RING_ON':'Включено зелёное кольцо.',
     'CUE_TAIL_HELD':'Первые отсчёты оставались в буфере из-за возможного эха.',
-    'QUESTION':'Отправляю звук. В конце сделайте паузу.',
+    'QUESTION':'Отправляю звук. Если после паузы ввод не завершится, коснитесь средней кнопки один раз.',
+    'ISOLATED_TICKS':'В паузе были отдельные короткие звуки.',
     'END_PAUSE':'Вопрос завершён. Жду XiaoZhi.',
     'END_FALLBACK':'Ввод завершён. Жду XiaoZhi.',
     'END_BUTTON':'Ввод завершён кнопкой. Жду XiaoZhi.',
@@ -416,6 +418,47 @@ def report_voice(lines,last_voice):
         elif m[2] in VOICE_PHASES:
             print(m[2],VOICE_PHASES[m[2]],flush=True)
     return last_voice
+
+
+LIGHT_HELP = {
+    'VERIFIED':'Яндекс подтвердил состояние.',
+    'ALREADY':'Свет уже в этом состоянии.',
+    'UNBOUND':'Свет не выбран. Настройте --home.',
+    'PARTIAL':'Яндекс не подтвердил все устройства. Проверьте свет в приложении.',
+    'UNCONFIRMED':'Ожидаемое состояние не подтверждено. Проверьте свет в приложении.',
+    'FORMAT':'Не удалось разобрать ответ Яндекса.',
+    'UNKNOWN':'Нет однозначного значения вкл/выкл.',
+    'AUTH':'Яндекс отклонил доступ. Проверьте разрешение через --home.',
+    'NETWORK':'Не удалось связаться с Яндексом.',
+    'NOT_FOUND':'Яндекс не нашёл устройство.',
+    'MISMATCH':'Данные выбранного устройства изменились.',
+    'OFFLINE':'Устройство не в сети.',
+    'UNAVAILABLE':'Сервис Яндекса временно недоступен.',
+    'RATE_LIMIT':'Яндекс ограничил частоту запросов.',
+    'API_ERROR':'Неожиданный ответ Яндекса.',
+    'REJECTED':'Яндекс сообщил об ошибке.',
+    'BLOCKED':'Действие остановлено.'
+}
+
+
+def light_help(label):
+    match=re.fullmatch(r'(LAMP|BACKLIGHT2?|OTHER)_(?:ON|OFF)_(ACTION_|CHECK_)?([A-Z_]+)',label)
+    if not match:
+        return ''
+    role,stage,reason=match.groups()
+    if reason=='AMBIGUOUS':
+        return (' Назовите лампу или группу света.' if role=='LAMP' else
+                ' Уточните, какую подсветку, или скажите «обе подсветки».')
+    if reason not in LIGHT_HELP:
+        return ''
+    text=' '+LIGHT_HELP[reason]
+    if stage=='ACTION_':
+        return text+' Нет подтверждения команды. Проверьте свет перед повтором.'
+    if stage=='CHECK_':
+        return text+' Не удалось перепроверить состояние после команды.'
+    if reason not in ('VERIFIED','ALREADY','PARTIAL','UNCONFIRMED','UNBOUND'):
+        return text+' Команда на переключение не отправлена.'
+    return text
 
 
 def monitor(ssh,run,files):
@@ -465,14 +508,7 @@ def monitor(ssh,run,files):
                 if action and int(action[1])>last_action:
                     last_action=int(action[1])
                     label=action[2]
-                    explanation=''
-                    if label.endswith('_ALREADY'): explanation=' Устройство уже в этом состоянии.'
-                    if label.endswith('_PARTIAL'): explanation=' Подтверждение получено не от всех устройств.'
-                    if label.endswith('_AUTH'): explanation=' Проверьте разрешение Яндекса через --home.'
-                    if label.endswith('_AMBIGUOUS'): explanation=' Уточните, какую подсветку, или скажите «обе подсветки».'
-                    if label.endswith('_UNBOUND'): explanation=' Свет не выбран. Настройте --home.'
-                    if label.endswith('_VERIFIED') and not label.startswith('VOLUME'): explanation=' Яндекс подтвердил состояние.'
-                    print(label+explanation,flush=True)
+                    print(label+light_help(label),flush=True)
             if lines[-1]!=last and re.fullmatch(r'(COMPLETED_[0-9]+|IDLE|FINISH_COMMAND|OFFLINE)',lines[-1]):
                 print(lines[-1],flush=True)
             last=lines[-1]

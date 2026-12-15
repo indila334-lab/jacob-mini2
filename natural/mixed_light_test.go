@@ -92,3 +92,61 @@ func TestMixedLightRequiresUnambiguousBoolean(t *testing.T) {
 		})
 	}
 }
+
+func TestAskWhichLightUnlessExplicitlyBound(t *testing.T) {
+	cfg := fixtureHouse()
+	requests := 0
+	h := homeClient(cfg, func() bool { requests++; return false })
+	for _, text := range []string{"Включи свет", "Джейкоб, выключи свет, пожалуйста."} {
+		var got string
+		receipt := h.control(t.Context(), text, func(s string) { got = s })
+		if !strings.HasSuffix(got, "_AMBIGUOUS") || !strings.Contains(receipt, "Уточни") || requests != 0 {
+			t.Fatal("unbound room", got, requests, receipt)
+		}
+	}
+	cfg.Words["свет"] = "extra1"
+	if !cfg.valid() {
+		t.Fatal("existing explicit mapping rejected")
+	}
+	var got string
+	h.control(t.Context(), "Включи свет", func(s string) { got = s })
+	if requests != 1 || got != "OTHER_ON_BLOCKED" {
+		t.Fatal("explicit choice ignored", got, requests)
+	}
+}
+
+func TestLightErrorPhaseDoesNotRetry(t *testing.T) {
+	for _, tc := range []struct {
+		phase, code string
+		expected    int32
+	}{
+		{"initial", "BACKLIGHT_ON_AUTH", 1},
+		{"write", "BACKLIGHT_ON_ACTION_AUTH", 2},
+		{"readback", "BACKLIGHT_ON_CHECK_AUTH", 3},
+	} {
+		t.Run(tc.phase, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				i := calls.Add(1)
+				if (i == 2) != (r.Method == "POST") {
+					t.Error("unexpected request order")
+				}
+				if i == tc.expected {
+					http.Error(w, "private error body", http.StatusForbidden)
+				} else if i == 1 {
+					fmt.Fprint(w, `{"status":"ok","id":"four","state":"online","type":"devices.types.light.strip","capabilities":[{"type":"devices.capabilities.on_off","retrievable":true,"state":{"instance":"on","value":false}}]}`)
+				} else {
+					fmt.Fprint(w, `{"status":"ok","devices":[{"id":"four","capabilities":[{"type":"devices.capabilities.on_off","state":{"instance":"on","action_result":{"status":"DONE"}}}]}]}`)
+				}
+			}))
+			defer server.Close()
+			h := homeClient(fixtureHouse(), func() bool { return true })
+			h.root, h.http = server.URL, server.Client()
+			var marker string
+			report := h.control(t.Context(), "Включи первую подсветку", func(s string) { marker = s })
+			if marker != tc.code || calls.Load() != tc.expected || strings.Contains(report, "private") || !strings.Contains(report, "отклонил доступ") {
+				t.Fatal(marker, report, calls.Load())
+			}
+		})
+	}
+}

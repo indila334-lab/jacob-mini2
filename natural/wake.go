@@ -9,7 +9,15 @@ import (
 // TG-006 is a local keyword match only, never a question level test.
 const wakeLogit float32 = 3.0
 
-type spotter interface{ push(*frame) (float32, bool) }
+// The two extra alignments have more opportunities for a chance hit.
+// This additional test can never veto a match on the original grid.
+const shiftedLogit float32 = 4.0
+
+type wakeScore struct{ primary, shifted float32 }
+
+func (s wakeScore) matched() bool { return s.primary > wakeLogit || s.shifted > shiftedLogit }
+
+type spotter interface{ push(*frame) wakeScore }
 
 func (e *engine) awaitName(ctx context.Context) error {
 	button := findButton()
@@ -72,13 +80,15 @@ func (e *engine) localOnly(ctx context.Context, d spotter, pressed func() bool, 
 			e.notice("BUTTON")
 			return nil
 		}
-		if value, ok := d.push(&f); ok {
-			best = max(best, value)
-			peak = max(peak, value)
-			if value > wakeLogit {
-				e.notice("NAME")
-				return nil
+		value := d.push(&f)
+		best = max(best, value.primary)
+		peak = max(peak, value.primary)
+		if value.matched() {
+			if value.primary <= wakeLogit {
+				e.notice("NAME_SHIFTED")
 			}
+			e.notice("NAME")
+			return nil
 		}
 		if time.Since(since) > 3*time.Second {
 			if best > -1000 {

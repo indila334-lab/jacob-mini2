@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"math"
+	"math/bits"
 	"strings"
 	"time"
 	"unicode"
@@ -68,13 +69,17 @@ func speechShape(x []int16) bool {
 	return false
 }
 
-func (f *frame) voiced() bool {
+// Three decisions per packet. They are hints for pause detection only.
+// The caller still sends every sample, including isolated and quiet sounds.
+func (f *frame) speechSlices() uint64 {
+	var mask uint64
 	for i := 0; i < len(f); i += 320 {
+		mask <<= 1
 		if speechShape(f[i : i+320]) {
-			return true
+			mask |= 1
 		}
 	}
-	return false
+	return mask
 }
 
 type segment struct {
@@ -82,12 +87,39 @@ type segment struct {
 	deferred         bool
 	active           bool
 	heard            bool
+	sustained        bool
+	recent           uint64
 	elapsed, quiet   time.Duration
 }
 
+// Do not let one or two isolated 20 ms hits keep a finished input open.
+// Require prior sustained speech, a full pause window, a clear leading edge
+// and 300 ms of uninterrupted silence at the end. Closely spaced slices,
+// including a very quiet word crossing packet boundaries, reset the pause.
+func (s *segment) sparsePause() bool {
+	const slices = pause / (20 * time.Millisecond)
+	const window uint64 = (1 << slices) - 1
+	if !s.sustained || s.elapsed < pause+packetDuration || s.quiet < 300*time.Millisecond {
+		return false
+	}
+	mask := s.recent & window
+	if mask>>(slices-6) != 0 {
+		return false
+	}
+	switch bits.OnesCount64(mask) {
+	case 1:
+		return true
+	case 2:
+		return bits.Len64(mask)-1-bits.TrailingZeros64(mask) >= 6
+	}
+	return false
+}
+
 func (s *segment) feed(f *frame) bool {
-	voice := f.voiced()
-	if voice {
+	mask := f.speechSlices()
+	s.recent = s.recent<<3 | mask
+	if mask != 0 {
+		s.sustained = s.sustained || s.recent&(s.recent>>1) != 0
 		s.voicedFor += packetDuration
 		s.active = true
 		s.heard = true
@@ -99,7 +131,7 @@ func (s *segment) feed(f *frame) bool {
 		s.elapsed += packetDuration
 	}
 	if s.heard {
-		return s.quiet >= pause
+		return s.quiet >= pause || s.sparsePause()
 	}
 	return s.active && s.elapsed >= uncertainWake
 }

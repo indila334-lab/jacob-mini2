@@ -203,6 +203,9 @@ func (e *engine) input(ctx context.Context, last time.Time, cue cueMode) (err er
 			}
 			metrics()
 			if seg.heard {
+				if seg.quiet < pause {
+					e.notice("ISOLATED_TICKS")
+				}
 				e.notice("END_PAUSE")
 			} else {
 				e.notice("END_FALLBACK")
