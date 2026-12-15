@@ -83,6 +83,10 @@ func (f *frame) speechSlices() uint64 {
 }
 
 type segment struct {
+	meter            *activityMeter
+	previousScore    float32
+	nearDeadline     bool
+	recovered        bool
 	onset, voicedFor time.Duration
 	deferred         bool
 	active           bool
@@ -116,6 +120,9 @@ func (s *segment) sparsePause() bool {
 }
 
 func (s *segment) feed(f *frame) bool {
+	if s.meter != nil {
+		return s.feedQuestion(f)
+	}
 	mask := f.speechSlices()
 	s.recent = s.recent<<3 | mask
 	if mask != 0 {
@@ -136,6 +143,57 @@ func (s *segment) feed(f *frame) bool {
 	return s.active && s.elapsed >= uncertainWake
 }
 
+// For post-cue questions, distinguish actual voice from persistent correlation
+// in the microphone signal. There is no timer cutting off an active utterance.
+// The original waveform is always sent, including the end-of-speech interval.
+func (s *segment) feedQuestion(f *frame) bool {
+	var mask uint64
+	if !s.active {
+		mask = f.speechSlices()
+	}
+	score := s.meter.measure(f)
+	// Digital zero cannot contain speech, even while the RNN state decays.
+	if *f == (frame{}) {
+		score = 0
+		// A very short syllable can end before the recurrent model has
+		// accumulated enough evidence. Recover it, unmodified, from the
+		// post-cue ring when the source returns to exact digital silence.
+		// Deferred invitation packets never set recent.
+		// Limit recovery to an isolated event that still fits entirely
+		// inside the pre-roll. Ending a long run of noise isn't a word.
+		if !s.active && s.recent&7 != 0 && s.recent>>(3*(preRoll-1)) == 0 {
+			s.active, s.heard, s.recovered = true, true, true
+			s.voicedFor = packetDuration
+		}
+	}
+	// Keep the clock-boundary case where a first syllable has arrived but
+	// its complete 32 ms inference window has not. Ignore steady background.
+	lastChance := s.nearDeadline && !s.active && mask != 0 && s.recent&0x1ff == 0
+	s.recent = s.recent<<3 | mask
+	return s.advance(score, lastChance)
+}
+
+func (s *segment) advance(score float32, lastChance bool) bool {
+	// A single ambiguous block during an existing pause must not keep
+	// resetting the full 1.2 s countdown. At its very end, wait one more
+	// packet to distinguish resumed soft speech from a lone fluctuation.
+	const start, keep = .50, .35
+	voice := lastChance || score >= start || (score >= keep &&
+		((s.active && s.quiet == 0) || s.previousScore >= keep))
+	s.previousScore = score
+	if voice {
+		s.heard, s.active = true, true
+		s.voicedFor += packetDuration
+		s.quiet = 0
+	} else if s.active {
+		s.quiet += packetDuration
+	}
+	if s.active {
+		s.elapsed += packetDuration
+	}
+	return s.heard && s.quiet >= pause && score < keep
+}
+
 // An independent deadline for onset, anchored to the player's verified drain.
 // It is discarded before sending speech, including for a last-moment question.
 type pcmReader interface {
@@ -149,6 +207,7 @@ func listen(ctx context.Context, src pcmReader, drained time.Time) ([]frame, seg
 	follow := !drained.IsZero()
 	wait := ctx
 	if follow {
+		seg.meter = &activityMeter{}
 		var cancel context.CancelFunc
 		wait, cancel = context.WithDeadline(ctx, drained.Add(followWindow))
 		defer cancel()
@@ -189,6 +248,8 @@ func listen(ctx context.Context, src pcmReader, drained time.Time) ([]frame, seg
 		// The first Rust source starts only after a real spotter event.
 		if !follow {
 			seg.active = true
+		} else {
+			seg.nearDeadline = time.Until(drained.Add(followWindow)) <= packetDuration
 		}
 		seg.feed(&f)
 		if !seg.active {

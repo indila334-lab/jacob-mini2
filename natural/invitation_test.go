@@ -121,9 +121,14 @@ func TestInvitationGuardScope(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			frames := append(make([]frame, tc.before), ringTail(true, 50, 4)...)
+			// A bare G5 tone isn't necessarily speech. End the tiny
+			// synthetic input with digital silence so either the speech
+			// model or short-syllable fallback can accept it. The cue
+			// guard must not defer it in either case.
+			frames = append(frames, frame{})
 			s := &roomSource{&firstWord{frames: frames}, tc.notes}
 			got, seg, err := listen(t.Context(), s, time.Now())
-			if err != nil || !seg.active || seg.deferred || !reflect.DeepEqual(got, frames) {
+			if err != nil || !seg.active || seg.deferred || len(got) < len(frames)-1 || !reflect.DeepEqual(got, frames[:len(got)]) {
 				t.Fatal("guard operated outside its window")
 			}
 		})
