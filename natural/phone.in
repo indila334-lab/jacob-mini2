@@ -82,9 +82,13 @@ def publish_private(dest,items,shared=None):
         for name,data in items.items():
             path=tmp/name
             if shared and name in (*PINS,'SHA256SUMS','install.py') and regular(shared/name):
-                try:
-                    os.link(shared/name,path,follow_symlinks=False)
-                except OSError:
+                link=getattr(os,'link',None)
+                if callable(link):
+                    try:
+                        link(shared/name,path,follow_symlinks=False)
+                    except (OSError,NotImplementedError,TypeError):
+                        fallback=True
+                else:
                     fallback=True
             if not path.exists():
                 with path.open('xb') as f:

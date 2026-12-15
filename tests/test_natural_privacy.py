@@ -127,3 +127,20 @@ class LocalOnly(unittest.TestCase):
         self.assertFalse((folder/'agent.gz').samefile(self.root/'copy/agent.gz'))
         with self.assertRaises(ValueError):
             a['publish_private'](self.root/'copy',{'agent.gz':b'bad'},folder)
+
+    def test_android_without_os_link(self):
+        import types
+        a=self.app
+        files={'agent.gz':b'placeholder'}
+        folder=a['prepare_phone'](files)
+        a['os']=types.SimpleNamespace(**{k:v for k,v in vars(os).items() if k!='link'})
+        for i,link in enumerate((None,NotImplementedError,TypeError)):
+            if link:
+                def unsupported(*args,**kwargs):raise link
+                a['os'].link=unsupported
+            dest=self.root/('copy-'+str(i))
+            with redirect_stdout(io.StringIO()) as out:
+                a['publish_private'](dest,files,folder)
+            self.assertIn('PHONE_COPY=full',out.getvalue())
+            self.assertFalse((folder/'agent.gz').samefile(dest/'agent.gz'))
+            self.assertEqual((dest/'agent.gz').read_bytes(),files['agent.gz'])

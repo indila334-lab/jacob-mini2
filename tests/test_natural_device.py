@@ -323,3 +323,34 @@ esac''')
         with patch('time.sleep',lambda *_:None):
             with self.assertRaisesRegex(SystemExit,'confirmed'):
                 a['monitor'](self.ssh,self.id,self.files)
+
+    def test_voice_recovery_without_android_link_or_new_trial(self):
+        import runpy
+        from unittest.mock import patch
+        a=self.app
+        recover=runpy.run_path(str(HERE/'termux/Jacob-Recover-Voice.py'))['recover']
+        original=a['prepare_phone'](self.files)
+        a['manage'](self.ssh,'trial',self.id,b'{}')
+        self.wait(lambda:(self.stage/'exit').is_file())
+        self.stage.rename(self.root/'past-ram')
+        snapshot=self.base/'saved'/self.id
+        receipt=(snapshot/'MANIFEST.sha256').read_bytes()
+        def checked_kit(player):
+            self.assertEqual(player,b'offline-player')
+            return self.files
+        a['kit']=checked_kit
+        self.addCleanup(a.__setitem__,'manage',a['manage'])
+        a['manage']=a['install']=a['config']=lambda *_: self.fail('unexpected live action')
+        dest=self.root/'jacob-working/natural'/('baseline-'+self.id)
+        with patch('os.link',side_effect=AssertionError('unexpected hard link')):
+            recover(a,self.ssh)
+            self.assertFalse((original/'install.py').samefile(dest/'install.py'))
+            self.assertEqual((dest/'MANIFEST.sha256').read_bytes(),receipt)
+            recover(a,self.ssh)
+            self.assertEqual(a['saved_player'](dest),b'offline-player')
+            path=snapshot/'outcome.json'
+            path.chmod(0o600)
+            path.write_bytes(b'{}')
+            with self.assertRaises(SystemExit):
+                recover(a,self.ssh)
+            self.assertEqual((dest/'MANIFEST.sha256').read_bytes(),receipt)
