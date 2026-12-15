@@ -18,7 +18,7 @@ from natural.fit.build import HERE, build_agent, manifest, original, unpack, sha
 from natural.fit.delta import decode
 import test_natural_device as model
 
-ZIP = Path(os.environ.get('JACOB_FIT_ZIP', HERE/'termux/Jacob-Pause.zip'))
+ZIP = Path(os.environ.get('JACOB_FIT_ZIP', HERE/'termux/Jacob-Switch.zip'))
 QEMU = os.environ.get('JACOB_TEST_QEMU') or shutil.which('qemu-arm')
 
 
@@ -35,7 +35,7 @@ def expected_agent(entries,files,ready):
     profile=json.loads(files['params.json'])['profile']
     if profile=='mini2-jacob-ready-fit':
         return gzip.decompress(ready['agent.gz'])
-    if profile not in ('mini2-jacob-light','mini2-jacob-pause'):
+    if profile not in ('mini2-jacob-light','mini2-jacob-pause','mini2-jacob-switch'):
         raise ValueError('unknown compact release')
     with tempfile.TemporaryDirectory() as tmp:
         root=Path(tmp)
@@ -63,7 +63,7 @@ class ReadyStorage(unittest.TestCase):
         self.assertEqual(files['voice-capture'],voice['capture'])
         params=json.loads(files['params.json'])
         self.assertEqual(params['service_activation'],'locked')
-        if params['profile']=='mini2-jacob-pause':
+        if params['profile'] in ('mini2-jacob-pause','mini2-jacob-switch'):
             self.assertEqual(sha(entries['source/natural/vad/silero.q16']),params['speech_activity']['sha256'])
             self.assertEqual(entries['licenses/silero-vad.txt'],(HERE/'vad/LICENSE').read_bytes())
             self.assertFalse(params['absolute_volume_gate'])
@@ -74,7 +74,14 @@ class ReadyStorage(unittest.TestCase):
             self.assertFalse(any(k.endswith(('.s16','.wav','.pcm','.log','.whl')) for k in entries))
         for k,old,new in [('agent',gzip.decompress(voice['agent.gz']),expected_agent(entries,files,ready)),
                           ('capture',voice['capture'],ready['capture'])]:
-            self.assertEqual(decode(old,files[k+'.diff.gz']),new)
+            result=decode(old,files[k+'.diff.gz'])
+            if k=='agent' and 'switch.diff.gz' in files:
+                prior=json.loads((HERE/'pause-release.json').read_text())
+                self.assertEqual(sha(result),prior['runtime_sha256']['agent'])
+                self.assertEqual(sha(files['agent.diff.gz']),prior['sha256']['agent.diff.gz'])
+                self.assertEqual(params['derived_from'],prior['release'])
+                result=decode(result,files['switch.diff.gz'])
+            self.assertEqual(result,new)
             self.assertEqual(files[k+'.sha256'],(sha(new)+'\n').encode())
             self.assertEqual(meta['runtime_sha256'][k],sha(new))
 
@@ -105,6 +112,11 @@ class ReadyStorage(unittest.TestCase):
             self.assertEqual((root/'work/agent').read_bytes(),expected_agent(entries,files,ready))
             self.assertEqual((root/'work/capture').read_bytes(),ready['capture'])
             self.assertNotEqual(run('--expand','work').returncode,0)
+            if 'switch.diff.gz' in files:
+                for key in ('agent.diff.gz','switch.diff.gz'):
+                    (root/key).write_bytes(files[key][:32])
+                    self.assertNotEqual(run('--check').returncode,0)
+                    (root/key).write_bytes(files[key])
             (root/'voice-agent.gz').write_bytes(files['voice-agent.gz'][:32])
             self.assertNotEqual(run('--check').returncode,0)
             (root/'voice-agent.gz').write_bytes(files['voice-agent.gz'])
@@ -118,6 +130,13 @@ def populate(app, base, files):
     app['RELEASE']=sha(files['SHA256SUMS'])
     app['BASE']=str(base)
     app['V']=str(base/'versions'/app['RELEASE'])
+    if 'switch.diff.gz' in files:
+        prior=base/'saved'/app['PAUSE_RUN']
+        prior.mkdir(parents=True)
+        for key in ('voice-agent.gz','voice-capture','agent.diff.gz','pcm-output-armhf'):
+            (prior/key).write_bytes(files[key])
+            (prior/key).chmod(0o500 if key=='pcm-output-armhf' else 0o400)
+        return prior
     prior=base/'saved'/app['VOICE_RUN']
     prior.mkdir(parents=True)
     for dest,name in [('agent.gz','voice-agent.gz'),('capture','voice-capture'),('pcm-output-armhf','pcm-output-armhf')]:
@@ -177,11 +196,12 @@ class FitInstaller(unittest.TestCase):
         with redirect_stdout(io.StringIO()) as log:
             a['install'](self.ssh,self.files)
         self.assertIn('available_2504_required_'+str(self.meta['required_kib_with_shared_files']),log.getvalue())
-        marker={'mini2-jacob-light':'LIGHT','mini2-jacob-pause':'PAUSE'}.get(json.loads(self.files['params.json'])['profile'],'READY')
+        marker={'mini2-jacob-switch':'SWITCH','mini2-jacob-light':'LIGHT','mini2-jacob-pause':'PAUSE'}.get(json.loads(self.files['params.json'])['profile'],'READY')
         self.assertIn(marker+'_BINARIES_VERIFIED=2',log.getvalue())
         self.assertEqual(self.checkpoint,before(self.old))
         for name in self.meta['shared_files']:
-            self.assertTrue((self.v/name).samefile(self.old/name.removeprefix('voice-')))
+            leaf=name if 'switch.diff.gz' in self.files else name.removeprefix('voice-')
+            self.assertTrue((self.v/name).samefile(self.old/leaf))
         self.assertFalse((self.base/'active').exists())
         self.assertFalse((self.base/'enabled').exists())
         self.old.rename(self.old.with_name('offline'))
@@ -194,13 +214,13 @@ class FitInstaller(unittest.TestCase):
         profile=json.loads(self.files['params.json'])['profile']
         if profile=='mini2-jacob-ready-fit':
             self.skipTest('Light and Pause only')
-        previous='light' if profile=='mini2-jacob-pause' else 'fit'
+        previous={'mini2-jacob-switch':'pause','mini2-jacob-pause':'light'}.get(profile,'fit')
         prior=json.loads((HERE/(previous+'-release.json')).read_text())
         old_version=self.base/'versions'/prior['release']
         old_version.mkdir(parents=True)
         (old_version/'sentinel').write_bytes(b'protected')
         unchanged=before(old_version)
-        fake_space(self.root,1600 if previous=='light' else 2504-prior['required_kib_with_shared_files'])
+        fake_space(self.root,{'pause':500,'light':1600}.get(previous,2504-prior['required_kib_with_shared_files']))
         with redirect_stdout(io.StringIO()):
             self.app['install'](self.ssh,self.files)
         self.assertNotEqual(self.v,old_version)
@@ -221,8 +241,9 @@ class FitInstaller(unittest.TestCase):
         for kib in (self.meta['required_kib_with_shared_files']-1,2504):
             fake_space(self.root,kib)
             if kib==2504:
-                (self.old/'agent.gz').rename(self.old/'other')
-                (self.old/'agent.gz').symlink_to('other')
+                leaf='voice-agent.gz' if 'switch.diff.gz' in self.files else 'agent.gz'
+                (self.old/leaf).rename(self.old/'other')
+                (self.old/leaf).symlink_to('other')
             with redirect_stderr(io.StringIO()) as err, self.assertRaisesRegex(SystemExit,'24'):
                 self.app['install'](self.ssh,self.files)
             self.assertIn('JACOB_FLASH_KIB',err.getvalue())
@@ -263,6 +284,10 @@ class FitTrial(unittest.TestCase):
             files['voice-agent.gz' if name=='agent' else 'voice-capture']=gzip.compress(src) if name=='agent' else src
             files[name+'.diff.gz']=gzip.compress(struct.pack('<4sIIIII',b'JFI1',len(src),len(target),len(src),len(target),0)+target)
             files[name+'.sha256']=(sha(target)+'\n').encode()
+        # Reconstruct the stand-in over two real pipes with the same format as Switch.
+        files['switch.diff.gz']=files['agent.diff.gz']
+        base=gzip.decompress(files['voice-agent.gz'])
+        files['agent.diff.gz']=gzip.compress(struct.pack('<4sIIIII',b'JFI1',len(base),len(base),len(base),len(base),0)+base)
         self.old=populate(a,self.base,files)
         self.checkpoint=before(self.old)
         self.files=files
@@ -281,7 +306,7 @@ class FitTrial(unittest.TestCase):
         snap=self.base/'saved'/d.id
         self.assertTrue(snap.is_dir())
         self.assertEqual(before(self.old),self.checkpoint)
-        for f in ('voice-agent.gz','voice-capture','pcm-output-armhf','agent.diff.gz','capture.diff.gz','compose'):
+        for f in ('voice-agent.gz','voice-capture','pcm-output-armhf','agent.diff.gz','switch.diff.gz','capture.diff.gz','compose'):
             self.assertTrue((snap/f).samefile(Path(a['V'])/f))
         self.old.rename(self.old.with_name('old-offline'))
         d.stage.rename(self.root/'old-ram')
@@ -310,12 +335,12 @@ class FitTrial(unittest.TestCase):
         a,d=self.app,self.device
         # Simulate the long waiting period by pausing the fixture before its
         # outcome. Stop is delivered by the real manager and controller.
-        body=self.files['agent.diff.gz']
+        body=self.files['switch.diff.gz']
         raw=gzip.decompress(body)
         long_input=raw.replace(b'sleep 0.6',b'sleep 8.0')
         self.assertNotEqual(raw,long_input)
         updated={k:v for k,v in self.files.items() if k!='SHA256SUMS'}
-        updated['agent.diff.gz']=gzip.compress(long_input)
+        updated['switch.diff.gz']=gzip.compress(long_input)
         updated['agent.sha256']=(sha(long_input[24:])+'\n').encode()
         a['PINS']={k:sha(v) for k,v in updated.items()}
         updated['SHA256SUMS']=manifest(updated)

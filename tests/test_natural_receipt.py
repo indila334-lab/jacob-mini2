@@ -52,6 +52,9 @@ class Receipt(unittest.TestCase):
     def test_pause_layout_with_synthetic_hashes_only(self):
         self.check_compact('pause')
 
+    def test_switch_layout_with_synthetic_hashes_only(self):
+        self.check_compact('switch')
+
     def check_compact(self,profile):
         import hashlib
         info=json.loads((NATURAL/(profile+'-release.json')).read_text())
@@ -69,8 +72,8 @@ class Receipt(unittest.TestCase):
         manifest=roll(hashes)
         hashes.update({'MANIFEST.sha256':manifest,'install.py':info['installer_sha256']})
         phone=roll(hashes)
-        self.assertEqual(len(hashes)+1,21)
-        compared=compare(profile,dummy,manifest,phone,21)
+        self.assertEqual(len(hashes)+1,22 if profile=='switch' else 21)
+        compared=compare(profile,dummy,manifest,phone,len(hashes)+1)
         other='fit' if profile=='light' else 'light'
         with self.assertRaisesRegex(ValueError,'snapshot_manifest'):
             compare(other,dummy,manifest,phone,21)
