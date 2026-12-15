@@ -285,7 +285,7 @@ sync
 """, stream(upload))
         print(response,flush=True)
     if fit:
-        kind='LIGHT' if json.loads(files['params.json'])['profile']=='mini2-jacob-light' else 'READY'
+        kind={'mini2-jacob-pause':'PAUSE','mini2-jacob-light':'LIGHT'}.get(json.loads(files['params.json'])['profile'],'READY')
         print(kind+'_BINARIES_VERIFIED=2  Обе программы совпали по SHA-256.',flush=True)
     print('NATURAL_' + state + '=' + RELEASE, flush=True)
 
@@ -371,9 +371,9 @@ VOICE_PHASES = {
     'WAIT_CANCELLED':'Ожидание остановлено кнопкой. Предыдущий звук не повторяю.',
     'RING_ON':'Включено зелёное кольцо.',
     'CUE_TAIL_HELD':'Первые отсчёты оставались в буфере из-за возможного эха.',
-    'QUESTION':'Отправляю звук. Если после паузы ввод не завершится, коснитесь средней кнопки один раз.',
+    'QUESTION':'Отправляю звук. В конце сделайте паузу. Если ввод завис, коснитесь средней кнопки один раз.',
     'ISOLATED_TICKS':'В паузе были отдельные короткие звуки.',
-    'END_PAUSE':'Вопрос завершён. Жду XiaoZhi.',
+    'END_PAUSE':'Вопрос завершён автоматически. Жду XiaoZhi.',
     'END_FALLBACK':'Ввод завершён. Жду XiaoZhi.',
     'END_BUTTON':'Ввод завершён кнопкой. Жду XiaoZhi.',
     'EMPTY_STT':'Облако вернуло пустой текст. Следующее приглашение будет без звука.',

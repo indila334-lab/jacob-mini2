@@ -14,11 +14,11 @@ from unittest.mock import patch
 from contextlib import redirect_stdout, redirect_stderr
 import zipfile
 
-from natural.fit.build import HERE, light_agent, manifest, original, unpack, sha
+from natural.fit.build import HERE, build_agent, manifest, original, unpack, sha
 from natural.fit.delta import decode
 import test_natural_device as model
 
-ZIP = Path(os.environ.get('JACOB_FIT_ZIP', HERE/'termux/Jacob-Fit.zip'))
+ZIP = Path(os.environ.get('JACOB_FIT_ZIP', HERE/'termux/Jacob-Pause.zip'))
 QEMU = os.environ.get('JACOB_TEST_QEMU') or shutil.which('qemu-arm')
 
 
@@ -35,16 +35,17 @@ def expected_agent(entries,files,ready):
     profile=json.loads(files['params.json'])['profile']
     if profile=='mini2-jacob-ready-fit':
         return gzip.decompress(ready['agent.gz'])
-    if profile!='mini2-jacob-light':
+    if profile not in ('mini2-jacob-light','mini2-jacob-pause'):
         raise ValueError('unknown compact release')
     with tempfile.TemporaryDirectory() as tmp:
         root=Path(tmp)
         (root/'wake').mkdir()
+        (root/'vad').mkdir()
         for key,data in entries.items():
             path=key.removeprefix('source/natural/')
-            if path in ('go.mod','go.sum','wake/jacob.f32') or ('/' not in path and path.endswith('.go')):
+            if path in ('go.mod','go.sum','wake/jacob.f32','vad/silero.q16') or ('/' not in path and path.endswith('.go')):
                 (root/path).write_bytes(data)
-        return light_agent(root,root/'agent')
+        return build_agent(root,root/'agent')
 
 
 class ReadyStorage(unittest.TestCase):
@@ -60,7 +61,17 @@ class ReadyStorage(unittest.TestCase):
         self.assertLess(meta['required_kib_with_shared_files'],2504)
         self.assertEqual(files['voice-agent.gz'],voice['agent.gz'])
         self.assertEqual(files['voice-capture'],voice['capture'])
-        self.assertEqual(json.loads(files['params.json'])['service_activation'],'locked')
+        params=json.loads(files['params.json'])
+        self.assertEqual(params['service_activation'],'locked')
+        if params['profile']=='mini2-jacob-pause':
+            self.assertEqual(sha(entries['source/natural/vad/silero.q16']),params['speech_activity']['sha256'])
+            self.assertEqual(entries['licenses/silero-vad.txt'],(HERE/'vad/LICENSE').read_bytes())
+            self.assertFalse(params['absolute_volume_gate'])
+            self.assertFalse(params['speech_activity']['modifies_pcm'])
+            self.assertEqual(params['wake_min_logit_exclusive'],3.0)
+            self.assertEqual(params['pause_ms'],1200)
+            self.assertNotIn('sparse_pause',params)
+            self.assertFalse(any(k.endswith(('.s16','.wav','.pcm','.log','.whl')) for k in entries))
         for k,old,new in [('agent',gzip.decompress(voice['agent.gz']),expected_agent(entries,files,ready)),
                           ('capture',voice['capture'],ready['capture'])]:
             self.assertEqual(decode(old,files[k+'.diff.gz']),new)
@@ -166,7 +177,7 @@ class FitInstaller(unittest.TestCase):
         with redirect_stdout(io.StringIO()) as log:
             a['install'](self.ssh,self.files)
         self.assertIn('available_2504_required_'+str(self.meta['required_kib_with_shared_files']),log.getvalue())
-        marker='LIGHT' if json.loads(self.files['params.json'])['profile']=='mini2-jacob-light' else 'READY'
+        marker={'mini2-jacob-light':'LIGHT','mini2-jacob-pause':'PAUSE'}.get(json.loads(self.files['params.json'])['profile'],'READY')
         self.assertIn(marker+'_BINARIES_VERIFIED=2',log.getvalue())
         self.assertEqual(self.checkpoint,before(self.old))
         for name in self.meta['shared_files']:
@@ -179,20 +190,22 @@ class FitInstaller(unittest.TestCase):
         self.assertIn('NATURAL_REUSE=',log.getvalue())
         subprocess.run(['sha256sum','-c','SHA256SUMS'],cwd=self.v,check=True,capture_output=True)
 
-    def test_light_preserves_installed_fit_and_previous_snapshots(self):
-        if json.loads(self.files['params.json'])['profile']!='mini2-jacob-light':
-            self.skipTest('Light only')
-        previous=json.loads((HERE/'fit-release.json').read_text())
-        fit=self.base/'versions'/previous['release']
-        fit.mkdir(parents=True)
-        (fit/'sentinel').write_bytes(b'protected')
-        fit_state=before(fit)
-        fake_space(self.root, 2504-previous['required_kib_with_shared_files'])
+    def test_preserves_previous_version_and_snapshots(self):
+        profile=json.loads(self.files['params.json'])['profile']
+        if profile=='mini2-jacob-ready-fit':
+            self.skipTest('Light and Pause only')
+        previous='light' if profile=='mini2-jacob-pause' else 'fit'
+        prior=json.loads((HERE/(previous+'-release.json')).read_text())
+        old_version=self.base/'versions'/prior['release']
+        old_version.mkdir(parents=True)
+        (old_version/'sentinel').write_bytes(b'protected')
+        unchanged=before(old_version)
+        fake_space(self.root,1600 if previous=='light' else 2504-prior['required_kib_with_shared_files'])
         with redirect_stdout(io.StringIO()):
             self.app['install'](self.ssh,self.files)
-        self.assertNotEqual(self.v,fit)
+        self.assertNotEqual(self.v,old_version)
         self.assertTrue(self.v.is_dir())
-        self.assertEqual(before(fit),fit_state)
+        self.assertEqual(before(old_version),unchanged)
         self.assertEqual(before(self.old),self.checkpoint)
         self.assertFalse((self.base/'enabled').exists())
         self.assertFalse((self.base/'active').exists())

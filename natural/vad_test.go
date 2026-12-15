@@ -46,7 +46,7 @@ func TestVADExternalReference(t *testing.T) {
 	}
 	defer file.Close()
 	var worst, sum float64
-	blocks, changed := 0, 0
+	blocks, changed, changedKeep := 0, 0, 0
 	for clip := 0; clip < 24; clip++ {
 		var m speechMemory
 		var count uint32
@@ -63,12 +63,15 @@ func TestVADExternalReference(t *testing.T) {
 			if (got >= .5) != (data[0] >= .5) {
 				changed++
 			}
+			if (got >= .35) != (data[0] >= .35) {
+				changedKeep++
+			}
 			sum += diff
 			worst = max(worst, diff)
 			blocks++
 		}
 	}
-	t.Logf("clips=24 blocks=%d mean=%g max=%g changed_at_0.5=%d", blocks, sum/float64(blocks), worst, changed)
+	t.Logf("clips=24 blocks=%d mean=%g max=%g changed_at_0.5=%d changed_at_0.35=%d", blocks, sum/float64(blocks), worst, changed, changedKeep)
 	if !(worst < 0.015 && sum/float64(blocks) < .001) {
 		t.Fatal("reference divergence")
 	}

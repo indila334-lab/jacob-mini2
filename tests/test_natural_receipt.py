@@ -38,6 +38,9 @@ class Receipt(unittest.TestCase):
     def test_light_layout_with_synthetic_hashes_only(self):
         self.check_compact('light')
 
+    def test_pause_layout_with_synthetic_hashes_only(self):
+        self.check_compact('pause')
+
     def check_compact(self,profile):
         import hashlib
         info=json.loads((NATURAL/(profile+'-release.json')).read_text())
