@@ -95,7 +95,7 @@ type deviceReply struct {
 	Capabilities    []struct {
 		Type        string
 		Retrievable bool
-		State       actionState
+		State       json.RawMessage
 	}
 }
 type homeReply struct {
@@ -129,12 +129,21 @@ func (h *homeAPI) request(ctx context.Context, path string, body []byte) (homeRe
 	if res.StatusCode == 429 {
 		return result, "RATE_LIMIT"
 	}
+	if res.StatusCode == http.StatusNotFound {
+		return result, "NOT_FOUND"
+	}
+	if res.StatusCode >= 500 {
+		return result, "UNAVAILABLE"
+	}
 	if res.StatusCode != http.StatusOK {
 		return result, "API_ERROR"
 	}
 	b, err := io.ReadAll(io.LimitReader(res.Body, 256*1024+1))
-	if err != nil || len(b) > 256*1024 || json.Unmarshal(b, &result) != nil || result.Status != "ok" {
-		return result, "API_ERROR"
+	if err != nil || len(b) > 256*1024 || json.Unmarshal(b, &result) != nil {
+		return result, "FORMAT"
+	}
+	if result.Status != "ok" {
+		return result, "REJECTED"
 	}
 	return result, ""
 }
@@ -152,12 +161,17 @@ func (h *homeAPI) state(ctx context.Context, ref lightRef) (bool, string) {
 	}
 	var value *bool
 	for _, c := range result.Capabilities {
-		if c.Type == onOff {
-			if value != nil || !c.Retrievable || c.State.Instance != "on" || c.State.Value == nil {
-				return false, "UNKNOWN"
-			}
-			value = c.State.Value
+		// GET describes all capabilities. Only the on/off state has a
+		// boolean value. Brightness, temperature, HSV and modes are unrelated.
+		if c.Type != onOff {
+			continue
 		}
+		var state actionState
+		if value != nil || !c.Retrievable || json.Unmarshal(c.State, &state) != nil ||
+			state.Instance != "on" || state.Value == nil {
+			return false, "UNKNOWN"
+		}
+		value = state.Value
 	}
 	if value == nil {
 		return false, "UNKNOWN"
@@ -199,7 +213,9 @@ func (h *homeAPI) change(ctx context.Context, refs []lightRef, on bool, changed 
 			return "PARTIAL"
 		}
 		c := device.Capabilities[0]
-		if c.Type != onOff || c.State.Instance != "on" || c.State.ActionResult.Status != "DONE" {
+		var ack actionState
+		if c.Type != onOff || json.Unmarshal(c.State, &ack) != nil ||
+			ack.Instance != "on" || ack.ActionResult.Status != "DONE" {
 			return "PARTIAL"
 		}
 		delete(need, device.ID)
