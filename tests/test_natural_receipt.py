@@ -26,6 +26,17 @@ class Receipt(unittest.TestCase):
                                      r['phone_manifest_sha256'],r['phone_files']).items():
             self.assertEqual(expected,(path/name).read_bytes())
 
+    def test_pause_owner_copy_and_voice_only_evidence(self):
+        path=self.original.parent/'pause-4'
+        r=json.loads((path/'receipt.json').read_text())
+        self.assertEqual((r['trigger'],r['first_word_probe'],r['first_input_end']),('NAME','PROBE_MATCH','END_PAUSE'))
+        self.assertEqual((r['automatic_input_ends'],r['turns'],r['empty_replies']),(7,4,2))
+        self.assertEqual(r['stock_restore'],'confirmed')
+        self.assertIsNone(r['lights_verified'])
+        for name,expected in compare('pause', r['result_sha256'],r['snapshot_manifest_sha256'],
+                r['phone_manifest_sha256'],r['phone_files']).items():
+            self.assertEqual(expected,(path/name).read_bytes())
+
     def test_cannot_substitute_fit_for_voice_or_a_different_result(self):
         for key,value in [('profile','fit'),('profile','light'),('profile','ready'),('manifest','0'*64),
                           ('phone','0'*64),('result','0'*64),('files',21),('result','wrong')]:
