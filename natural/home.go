@@ -30,6 +30,7 @@ func lightKind(kind string) bool {
 }
 
 var rolePattern = regexp.MustCompile("^(lamp|backlight2?|extra[1-9][0-9]*)$")
+var numberedLamp = regexp.MustCompile(`^((первую|вторую|третью|четвёртую|четвертую|пятую) ламп(у|очку)|ламп(у|очку) (номер )?([0-9]+|один|два|три|четыре|пять))$`)
 var customWords = regexp.MustCompile("^[а-яёa-z0-9][а-яёa-z0-9 -]{0,62}$")
 
 func (cfg *homeConfig) valid() bool {
@@ -72,6 +73,7 @@ type homeAPI struct {
 	http    *http.Client
 	cfg     *homeConfig
 	allowed func() bool
+	observe func(string)
 }
 
 func homeClient(cfg *homeConfig, allowed func() bool) *homeAPI {
@@ -82,16 +84,23 @@ func homeClient(cfg *homeConfig, allowed func() bool) *homeAPI {
 		Timeout:       5 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		Transport:     &http.Transport{MaxIdleConnsPerHost: 2, IdleConnTimeout: 30 * time.Second, TLSHandshakeTimeout: 4 * time.Second},
-	}, cfg, allowed}
+	}, cfg, allowed, nil}
+}
+
+type actionResult struct {
+	Status    string
+	ErrorCode string `json:"error_code"`
 }
 
 type actionState struct {
 	Instance     string
 	Value        *bool
-	ActionResult struct{ Status string } `json:"action_result"`
+	ActionResult actionResult `json:"action_result"`
 }
 type deviceReply struct {
 	ID, Type, State string
+	Groups          []string
+	ActionResult    actionResult `json:"action_result"`
 	Capabilities    []struct {
 		Type        string
 		Retrievable bool
@@ -148,7 +157,7 @@ func (h *homeAPI) request(ctx context.Context, path string, body []byte) (homeRe
 	return result, ""
 }
 
-func (h *homeAPI) state(ctx context.Context, ref lightRef) (bool, string) {
+func (h *homeAPI) state(ctx context.Context, ref lightRef, groups *[]string) (bool, string) {
 	result, fail := h.request(ctx, "/devices/"+ref.ID, nil)
 	if fail != "" {
 		return false, fail
@@ -176,69 +185,10 @@ func (h *homeAPI) state(ctx context.Context, ref lightRef) (bool, string) {
 	if value == nil {
 		return false, "UNKNOWN"
 	}
+	if groups != nil {
+		*groups = result.Groups
+	}
 	return *value, ""
-}
-
-func (h *homeAPI) change(ctx context.Context, refs []lightRef, on bool, changed map[string]bool) string {
-	need := map[string]bool{}
-	var batch []any
-	for _, ref := range refs {
-		value, fail := h.state(ctx, ref)
-		if fail != "" {
-			return fail
-		}
-		if value == on {
-			continue
-		}
-		need[ref.ID] = true
-		changed[ref.ID] = true
-		batch = append(batch, map[string]any{"id": ref.ID, "actions": []any{map[string]any{
-			"type": onOff, "state": map[string]any{"instance": "on", "value": on},
-		}}})
-	}
-	if len(batch) == 0 {
-		return "ALREADY"
-	}
-	data, _ := json.Marshal(map[string]any{"devices": batch})
-	// Exactly one request. A lost response must never replay a write.
-	reply, fail := h.request(ctx, "/devices/actions", data)
-	if fail != "" {
-		return "ACTION_" + fail
-	}
-	if len(reply.Devices) != len(batch) {
-		return "PARTIAL"
-	}
-	for _, device := range reply.Devices {
-		if !need[device.ID] || len(device.Capabilities) != 1 {
-			return "PARTIAL"
-		}
-		c := device.Capabilities[0]
-		var ack actionState
-		if c.Type != onOff || json.Unmarshal(c.State, &ack) != nil ||
-			ack.Instance != "on" || ack.ActionResult.Status != "DONE" {
-			return "PARTIAL"
-		}
-		delete(need, device.ID)
-	}
-	// DONE alone is not a state observation. Poll reads only, also check
-	// the members already in the desired state. Stay within the reply deadline.
-	for _, ref := range refs {
-		for {
-			value, fail := h.state(ctx, ref)
-			if fail != "" {
-				return "CHECK_" + fail
-			}
-			if value == on {
-				break
-			}
-			select {
-			case <-ctx.Done():
-				return "UNCONFIRMED"
-			case <-time.After(750 * time.Millisecond):
-			}
-		}
-	}
-	return "VERIFIED"
 }
 
 // Only whole requests in the user's STT channel are eligible. No fuzzy match,
@@ -254,8 +204,29 @@ func directRequest(s string) string {
 	return s
 }
 
+// Only two explicit infinitives in a direct request. Leave the local volume
+// grammar unchanged. The target must still match an exact private binding.
+func switchRequest(text string) string {
+	s := directRequest(text)
+	if !strings.HasPrefix(s, "можешь ") && !strings.HasPrefix(s, "можешь, ") {
+		return s
+	}
+	s = strings.TrimSuffix(s, "?")
+	s = strings.TrimPrefix(strings.TrimPrefix(s, "можешь, "), "можешь ")
+	s = strings.TrimPrefix(s, "ты ")
+	s = strings.TrimPrefix(strings.TrimPrefix(s, "пожалуйста, "), "пожалуйста ")
+	s = strings.TrimSuffix(strings.TrimSuffix(s, ", пожалуйста"), " пожалуйста")
+	switch verb, target, _ := strings.Cut(s, " "); verb {
+	case "включить":
+		return "включи " + target
+	case "выключить":
+		return "выключи " + target
+	}
+	return ""
+}
+
 func lightRequest(s string) (names []string, on bool) {
-	verb, target, ok := strings.Cut(directRequest(s), " ")
+	verb, target, ok := strings.Cut(switchRequest(s), " ")
 	if !ok || (verb != "включи" && verb != "выключи") {
 		return nil, false
 	}
@@ -277,11 +248,18 @@ func lightRequest(s string) (names []string, on bool) {
 func (h *homeAPI) control(ctx context.Context, text string, notice func(string)) string {
 	names, on := lightRequest(text)
 	if len(names) == 0 && h != nil {
-		verb, target, _ := strings.Cut(directRequest(text), " ")
+		verb, target, _ := strings.Cut(switchRequest(text), " ")
 		if verb == "включи" || verb == "выключи" {
 			on = verb == "включи"
 			if name, ok := h.cfg.Words[target]; ok {
 				names = []string{name}
+			} else if numberedLamp.MatchString(target) {
+				code := "LAMP_OFF_UNBOUND"
+				if on {
+					code = "LAMP_ON_UNBOUND"
+				}
+				notice(code)
+				return "Такой лампы в списке нет. Назови выбранную группу или подсветку. Ничего не переключено."
 			} else if target == "свет" {
 				// "Light" can refer to several rooms. Never guess or claim
 				// the credentials are missing without contacting the API.
@@ -301,7 +279,7 @@ func (h *homeAPI) control(ctx context.Context, text string, notice func(string))
 	if on {
 		cmd, state = "_ON_", "включено"
 	}
-	_, target, _ := strings.Cut(directRequest(text), " ")
+	_, target, _ := strings.Cut(switchRequest(text), " ")
 	if h != nil && len(h.cfg.Lights["backlight2"]) != 0 {
 		switch target {
 		case "подсветку", "лампу и подсветку", "лампочку и подсветку", "подсветку и лампу":
@@ -313,6 +291,7 @@ func (h *homeAPI) control(ctx context.Context, text string, notice func(string))
 	var refs []lightRef
 	changed := map[string]bool{}
 	failure := ""
+	var report switchReport
 	for _, name := range names {
 		if h == nil || len(h.cfg.Lights[name]) == 0 {
 			failure = "UNBOUND"
@@ -323,7 +302,7 @@ func (h *homeAPI) control(ctx context.Context, text string, notice func(string))
 	if failure == "" {
 		c, cancel := context.WithTimeout(ctx, 12*time.Second)
 		defer cancel()
-		failure = h.change(c, refs, on, changed)
+		failure = h.change(c, refs, on, changed, len(names) == 1, &report)
 	}
 	for _, name := range names {
 		code := failure
@@ -351,6 +330,9 @@ func (h *homeAPI) control(ctx context.Context, text string, notice func(string))
 			label = "Вторая подсветка"
 		}
 		outcome := "нет подтверждения. " + lightFailure(failure)
+		if len(names) == 1 && (failure == "PARTIAL" || failure == "UNCONFIRMED") {
+			outcome = report.describe()
+		}
 		if failure == "VERIFIED" || failure == "ALREADY" {
 			if code == "ALREADY" {
 				outcome = "уже " + state + "."
@@ -375,6 +357,8 @@ func lightFailure(code string) string {
 		return "Яндекс ограничил частоту запросов."
 	case "FORMAT", "UNKNOWN":
 		return "Не удалось прочитать состояние света."
+	case "GROUP_CHANGED":
+		return "Проверь состав группы. Команда не отправлена."
 	case "UNBOUND":
 		return "Этот свет ещё не выбран."
 	case "MISMATCH", "NOT_FOUND":

@@ -405,8 +405,28 @@ VOICE_PHASES = {
 }
 
 
+SWITCH_HELP = {
+    'OK':'Все ответы на команду получены.',
+    'OFFLINE':'Яндекс сообщил о недоступном или занятом устройстве.',
+    'FORBIDDEN':'Управление отклонено. Проверьте права на устройство.',
+    'INVALID':'Устройство не приняло этот способ управления.',
+    'DECLINED':'Устройство вернуло ошибку.',
+    'MALFORMED':'Неполный ответ об изменении состояния.',
+    'MISSING':'Часть ответов на команду отсутствует.',
+    'UNEXPECTED':'Набор подтверждений не совпал с запросом.'
+}
+
+
 def report_voice(lines,last_voice):
     for line in lines:
+        light=re.fullmatch(r'VOICE ([0-9]+) SWITCH_RESULT=(GROUP|DEVICES),([0-9]{1,4}),([0-9]{1,4}),([0-9]{1,4}),([0-9]{1,4}),([0-9]{1,4}),([A-Z]+)',line)
+        if light and int(light[1])>last_voice and light[8] in SWITCH_HELP:
+            total,requested,done,observed,unknown=map(int,light.groups()[2:7])
+            if not (0<requested<=total and done<=requested and observed+unknown<=total):
+                continue
+            last_voice=int(light[1])
+            print(f'SWITCH_RESULT {light[2]} {light[8]} · подтверждений {done}/{requested} · в нужном состоянии {observed}/{total} · нет данных {unknown}.',SWITCH_HELP[light[8]],flush=True)
+            continue
         m=re.fullmatch(r'VOICE ([0-9]+) ([A-Z_]+|INPUT_MS=[0-9]{1,12},[0-9]{1,12},[0-9]{1,12}|NAME_PEAK=-?[0-9]{1,4}\.[0-9]{2})',line)
         if not m or int(m[1])<=last_voice:
             continue
@@ -422,9 +442,10 @@ def report_voice(lines,last_voice):
 
 
 LIGHT_HELP = {
+    'GROUP_CHANGED':'Состав или возможности группы изменились. Проверьте группу в приложении.',
     'VERIFIED':'Яндекс подтвердил состояние.',
     'ALREADY':'Свет уже в этом состоянии.',
-    'UNBOUND':'Свет не выбран. Настройте --home.',
+    'UNBOUND':'Такой цели нет в выбранном списке. Команда не отправлена.',
     'PARTIAL':'Яндекс не подтвердил все устройства. Проверьте свет в приложении.',
     'UNCONFIRMED':'Ожидаемое состояние не подтверждено. Проверьте свет в приложении.',
     'FORMAT':'Не удалось разобрать ответ Яндекса.',

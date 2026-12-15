@@ -62,7 +62,7 @@ type progress struct {
 
 // Timing and the keyword score are diagnostic only. No raw text, device
 // identifiers, audio or absolute loudness pass through this allowlist.
-var numericVoice = regexp.MustCompile(`^(INPUT_MS=[0-9]{1,12},[0-9]{1,12},[0-9]{1,12}|NAME_PEAK=-?[0-9]{1,4}\.[0-9]{2})$`)
+var numericVoice = regexp.MustCompile(`^(INPUT_MS=[0-9]{1,12},[0-9]{1,12},[0-9]{1,12}|NAME_PEAK=-?[0-9]{1,4}\.[0-9]{2}|SWITCH_RESULT=(GROUP|DEVICES)(,[0-9]{1,4}){5},(OK|OFFLINE|FORBIDDEN|INVALID|DECLINED|MALFORMED|MISSING|UNEXPECTED))$`)
 
 func (p *progress) notice(event string) {
 	p.mu.Lock()
@@ -222,6 +222,9 @@ func execute(ctx context.Context, dir, run, release string, trial bool) int {
 		memory:  MemoryHooks{Identity: Identity{Agent: "mini2-red"}},
 	}
 	home := homeClient(cfg.Home, unmuted)
+	if home != nil {
+		home.observe = p.notice
+	}
 	volume := &mixer{run: runAmixer}
 	padCtx, padCancel := context.WithCancel(ctx)
 	defer padCancel()

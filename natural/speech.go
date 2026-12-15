@@ -266,7 +266,14 @@ func listen(ctx context.Context, src pcmReader, drained time.Time) ([]frame, seg
 }
 
 func finishCommand(text string) bool {
+	// Match a complete instruction. A courtesy word is optional, a name
+	// and the explicit finish verb are still required.
 	parts := strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) })
+	if len(parts) == 3 && parts[0] == "спасибо" {
+		parts = parts[1:]
+	} else if len(parts) == 3 && parts[2] == "спасибо" {
+		parts = parts[:2]
+	}
 	return len(parts) == 2 && parts[0] == "джейкоб" && parts[1] == "закончили"
 }
 

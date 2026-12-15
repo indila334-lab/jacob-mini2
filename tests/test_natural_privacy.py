@@ -183,6 +183,24 @@ class LocalOnly(unittest.TestCase):
         self.assertLess(text.index('WAIT_NEW_QUESTION'),text.index('Зелёное кольцо, без звука.'))
         self.assertLess(text.index('SESSION_CHANGED'),text.index('RECOGNIZED'))
 
+    def test_switch_counts_are_private_and_not_a_success_receipt(self):
+        samples=['VOICE 1 SWITCH_RESULT=GROUP,3,3,1,1,1,OFFLINE',
+                 'VOICE 2 SWITCH_RESULT=GROUP,3,3,2,2,0,PRIVATE',
+                 'VOICE 3 SWITCH_RESULT=DEVICES,2,3,7,9,0,OK',
+                 'VOICE 4 SWITCH_RESULT=GROUP,3,3,3,3,0,MISSING']
+        with redirect_stdout(io.StringIO()) as out:
+            serial=self.app['report_voice'](samples,0)
+            self.app['report_voice'](samples,serial)
+        text=out.getvalue()
+        self.assertEqual(serial,4)
+        self.assertIn('подтверждений 1/3',text)
+        self.assertIn('в нужном состоянии 1/3',text)
+        self.assertIn('нет данных 1',text)
+        self.assertNotIn('PRIVATE',text)
+        self.assertNotIn('DEVICES',text)
+        self.assertNotIn('VERIFIED',text)
+        self.assertEqual(text.count('SWITCH_RESULT'),2)
+
     def test_voice_player_read_only_without_old_trial(self):
         a=self.app
         saved=self.root/'jacob-working/natural'/('baseline-'+a['VOICE_RUN'])
