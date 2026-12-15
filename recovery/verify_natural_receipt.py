@@ -13,7 +13,7 @@ import sys
 import zipfile
 
 NATURAL = Path(__file__).resolve().parents[1]/'natural'
-PROFILES = ('voice','ready','fit','light','pause')
+PROFILES = ('voice','ready','fit','light','pause','switch')
 
 
 def sha(data):

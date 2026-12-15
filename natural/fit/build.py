@@ -1,4 +1,4 @@
-"""Build Jacob Pause in a separate directory, preserving previously issued ZIPs."""
+"""Build Jacob Switch in a separate directory, preserving previously issued ZIPs."""
 import argparse
 import ast
 import base64
@@ -17,9 +17,10 @@ import zipfile
 HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE))
 from bundle import package
-from fit.delta import encode
+from fit.delta import decode, encode
 
 ORIGINAL = {
+    'Pause':'b196aeadbd6400156752271a9b9d3c1224924588936389d94f2af0ad4393faac',
     'Voice':'b551fd03ae5fe4766cedd44ab3b529f3795d285d929e87a66e12a26f1da32e35',
     'Ready':'1f9e1e46a461fedb40d78c550a2a1f0f6780b09f1437b727d22925b77172cdb8',
 }
@@ -61,7 +62,9 @@ def original(name):
     if contents.pop('SHA256SUMS') != manifest(contents):
         raise ValueError('source inventory')
     files, pins, inventory = unpack(contents['__main__.py'])
-    if contents['DEVICE.sha256'] != inventory or files['agent.sha256'].strip().decode() != sha(gzip.decompress(files['agent.gz'])):
+    agent=(decode(gzip.decompress(files['voice-agent.gz']),files['agent.diff.gz'])
+           if name=='Pause' else gzip.decompress(files['agent.gz']))
+    if contents['DEVICE.sha256'] != inventory or files['agent.sha256'].strip().decode() != sha(agent):
         raise ValueError('original components')
     return files, contents
 
@@ -80,29 +83,33 @@ def build(out):
     out.mkdir(parents=True,exist_ok=True)
     if out.resolve()==(HERE/'termux').resolve():
         raise ValueError('use a separate staging directory')
-    old, _ = original('Voice')
-    ready, contents = original('Ready')
+    old, contents = original('Pause')
+    baseline = json.loads((HERE.parent/'recovery/baselines/pause-4/receipt.json').read_text())
+    if sha(contents['DEVICE.sha256'])!=baseline['release'] or baseline['termux_zip_sha256']!=ORIGINAL['Pause']:
+        raise ValueError('Pause baseline')
+    prior = decode(gzip.decompress(old['voice-agent.gz']),old['agent.diff.gz'])
     agent = build_agent(HERE,out/'agent')
-    capture = ready['capture']
+    capture = decode(old['voice-capture'],old['capture.diff.gz'])
+    if sha(capture)!=old['capture.sha256'].strip().decode():
+        raise ValueError('capture')
     if subprocess.check_output(['zig','version'],text=True).strip() != '0.14.1':
         raise ValueError('zig version')
     subprocess.run(['zig','cc','-target','arm-linux-musleabihf','-mcpu=cortex_a7','-Os','-static',
                     '-s','-Wall','-Wextra','-Werror',HERE/'fit/compose.c','-o',out/'compose'],check=True)
-    fit = {'compose':(out/'compose').read_bytes(),
-           'voice-agent.gz':old['agent.gz'], 'voice-capture':old['capture'],
-           'agent.diff.gz':encode(gzip.decompress(old['agent.gz']),agent),
-           'capture.diff.gz':encode(old['capture'],capture)}
+    fit = {k:old[k] for k in ('voice-agent.gz','voice-capture','agent.diff.gz','capture.diff.gz')}
+    fit['compose'] = (out/'compose').read_bytes()
+    fit['switch.diff.gz'] = encode(prior,agent)
     program = package(agent, capture, fit=fit, pause=True).encode()
     files, pins, inventory = unpack(program)
     if pins['pcm-output-armhf'] != json.loads(contents['release.json'])['sha256']['pcm-output-armhf']:
         raise ValueError('player')
     sizes = {k:len(v) for k,v in files.items()}
     sizes.update({'pcm-output-armhf':875164,'SHA256SUMS':len(inventory)})
-    shared = ['voice-agent.gz','voice-capture','pcm-output-armhf']
+    shared = ['voice-agent.gz','voice-capture','pcm-output-armhf','agent.diff.gz']
     required = 24+sum((size+4095)//4096*4 for name,size in sizes.items() if name not in shared)
     info = dict(status='candidate', hardware_verified=False, release=sha(inventory),
                 installer_sha256=sha(program), file_bytes=sizes, payload_bytes=sum(sizes.values()),
-                termux_local_dependency='verified Voice-5, Natural-6 or R5 pcm-output-armhf',
+                termux_local_dependency='verified Pause-4, Voice-5, Natural-6 or R5 pcm-output-armhf',
                 sha256=pins, shared_files=shared, required_kib_with_shared_files=required,
                 runtime_sha256=dict(agent=sha(agent),capture=sha(capture)),
                 original_zip_sha256=ORIGINAL)
@@ -110,20 +117,21 @@ def build(out):
     contents['__main__.py'] = program
     contents['DEVICE.sha256'] = inventory
     contents['README.md'] = (HERE/'README.md').read_bytes()
-    # Retain exact Ready source and licences, update edited scripts and add the
+    # Retain exact Pause source and licences, update edited scripts and add the
     # storage sources. No phone data and no environment-dependent directory scan.
     for name in ('README.md','HOME.md','phone.in','bundle.py','device/common.sh','device/controller.sh',
                  'fit/build.py','fit/compose.c','fit/expand.sh','fit/delta.py','fit/README.md'):
         contents['source/natural/'+name] = (HERE/name).read_bytes()
     contents['source/tests/test_ready_fit.py'] = (HERE.parent/'tests/test_ready_fit.py').read_bytes()
     # Explicit public source inventory. Lab samples, credentials and logs stay out.
-    for name in ('mixed_light_test.go','pause_test.go','vad.go','vad_test.go','ambient_test.go',
+    for name in ('switch.go','switch_test.go','mixed_light_test.go','pause_test.go','vad.go','vad_test.go','ambient_test.go',
                  'vad/silero.q16','vad/LICENSE','vad/pack.py','vad/lab.py','vad/README.md'):
         contents['source/natural/'+name] = (HERE/name).read_bytes()
     for key in list(contents):
         if key.startswith('source/natural/') and key.endswith('.go'):
             contents[key] = (HERE.parent/key.removeprefix('source/')).read_bytes()
     contents['source/recovery/verify_natural_receipt.py'] = (HERE.parent/'recovery/verify_natural_receipt.py').read_bytes()
+    contents['source/recovery/baselines/pause-4/receipt.json'] = (HERE.parent/'recovery/baselines/pause-4/receipt.json').read_bytes()
     contents['source/tests/test_natural_privacy.py'] = (HERE.parent/'tests/test_natural_privacy.py').read_bytes()
     contents['licenses/silero-vad.txt'] = (HERE/'vad/LICENSE').read_bytes()
     ziglib = Path(json.loads(subprocess.check_output(['zig','env']))['lib_dir'])
@@ -131,7 +139,7 @@ def build(out):
     contents['licenses/zig.txt'] = (ziglib.parent/'LICENSE').read_bytes()
     contents['licenses/bsdiff4.txt'] = distribution('bsdiff4').read_text('LICENSE').encode()
     contents['SHA256SUMS'] = manifest(contents)
-    target = out/'Jacob-Pause.zip'
+    target = out/'Jacob-Switch.zip'
     with zipfile.ZipFile(target,'w') as archive:
         for name, body in sorted(contents.items()):
             entry = zipfile.ZipInfo(name)

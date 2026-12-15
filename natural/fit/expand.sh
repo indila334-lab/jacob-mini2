@@ -2,9 +2,18 @@
 # Called only from the verified release directory. Both old inputs are read-only.
 set -eu
 umask 077
-agent() {
+base_agent() {
  # The outer pipe is the reference on fd 3. The inner pipe carries changes.
  gzip -dc voice-agent.gz | (gzip -dc agent.diff.gz | ./compose) 3<&0
+}
+agent() {
+ if [ -f switch.diff.gz ]; then
+  # Directly pipe the Pause stream into the second decoder. The old
+  # executable never needs a temporary file or a second memory image.
+  base_agent | (gzip -dc switch.diff.gz | ./compose) 3<&0
+ else
+  base_agent
+ fi
 }
 capture() {
  gzip -dc capture.diff.gz | ./compose 3<voice-capture

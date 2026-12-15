@@ -30,6 +30,8 @@ PINNED = @PINNED@
 SIX = @SIX@
 VOICE_RUN = @VOICE_RUN@
 VOICE_RELEASE = @VOICE_RELEASE@
+PAUSE_RUN = @PAUSE_RUN@
+PAUSE_RELEASE = @PAUSE_RELEASE@
 PINS = @PINS@
 PAYLOAD_SHA = @PAYLOAD_SHA@
 PACKED = b"""@PACKED@"""
@@ -146,13 +148,14 @@ def baseline():
         return saved_player(kit_path())
     # The independent Voice-5 copy also supplies this single immutable
     # dependency. No replay or re-reading of its private outcome is required.
-    prior=HOME/'jacob-working/natural'/('baseline-'+VOICE_RUN)
-    player=prior/'pcm-output-armhf'
-    if (not prior.is_symlink() and regular(player) and player.stat().st_size==875164):
-        data=player.read_bytes()
-        if digest(data)==PINS['pcm-output-armhf']:
-            print('VOICE_PLAYER_VERIFIED=1',flush=True)
-            return data
+    for label,run in [('PAUSE',PAUSE_RUN),('VOICE',VOICE_RUN)]:
+        prior=HOME/'jacob-working/natural'/('baseline-'+run)
+        player=prior/'pcm-output-armhf'
+        if (not prior.is_symlink() and regular(player) and player.stat().st_size==875164):
+            data=player.read_bytes()
+            if digest(data)==PINS['pcm-output-armhf']:
+                print(label+'_PLAYER_VERIFIED=1',flush=True)
+                return data
     accepted=HOME/'jacob-working/natural'/('baseline-'+SIX['run'])
     if accepted.exists():
         player=verified_six(accepted)
@@ -211,6 +214,10 @@ def install(ssh,files):
     if fit:
         refs['voice-agent.gz']=('agent.gz',voice)
         refs['voice-capture']=('capture',voice)
+    if 'switch.diff.gz' in PINS:
+        prior=(BASE+'/saved/'+PAUSE_RUN, BASE+'/versions/'+PAUSE_RELEASE)
+        for name in ('agent.diff.gz','voice-agent.gz','voice-capture',player):
+            refs[name]=(name,prior)
     # Choose only pinned paths. Remote output contains indices, never commands.
     probes=[]
     for name,(leaf,parents) in refs.items():
@@ -285,7 +292,7 @@ sync
 """, stream(upload))
         print(response,flush=True)
     if fit:
-        kind={'mini2-jacob-pause':'PAUSE','mini2-jacob-light':'LIGHT'}.get(json.loads(files['params.json'])['profile'],'READY')
+        kind={'mini2-jacob-switch':'SWITCH','mini2-jacob-pause':'PAUSE','mini2-jacob-light':'LIGHT'}.get(json.loads(files['params.json'])['profile'],'READY')
         print(kind+'_BINARIES_VERIFIED=2  Обе программы совпали по SHA-256.',flush=True)
     print('NATURAL_' + state + '=' + RELEASE, flush=True)
 
