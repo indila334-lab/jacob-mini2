@@ -17,6 +17,15 @@ class Receipt(unittest.TestCase):
         for name,expected in compare(**self.fields).items():
             self.assertEqual(expected,(self.original/name).read_bytes())
 
+    def test_light_owner_copy_matches_both_inventories(self):
+        path=self.original.parent/'light-1'
+        r=json.loads((path/'receipt.json').read_text())
+        self.assertEqual('NAME',r['trigger'])
+        self.assertEqual('END_BUTTON',r['first_input_end'])
+        for name,expected in compare('light', r['result_sha256'],r['snapshot_manifest_sha256'],
+                                     r['phone_manifest_sha256'],r['phone_files']).items():
+            self.assertEqual(expected,(path/name).read_bytes())
+
     def test_cannot_substitute_fit_for_voice_or_a_different_result(self):
         for key,value in [('profile','fit'),('profile','light'),('profile','ready'),('manifest','0'*64),
                           ('phone','0'*64),('result','0'*64),('files',21),('result','wrong')]:
