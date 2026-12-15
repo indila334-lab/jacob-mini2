@@ -182,11 +182,15 @@ def kit(pcm):
 
 
 def verify_command(rollback=False):
-    commands = []
+    # Keep the entire SSH exec request below Dropbear's command limit.
+    # All arguments are fixed release file names and pinned hex digests.
+    commands = ['''jacob_check_file() {
+ [ -f "$1" ] && [ ! -L "$1" ] && [ "$(sha256sum "$1" | cut -d " " -f1)" = "$2" ] || exit 22
+}''']
     for name, value in {**PINS,'SHA256SUMS':RELEASE}.items():
         if rollback and name not in ('manager.sh','common.sh'):
             continue
-        commands.append(f'[ -f {name} ] && [ ! -L {name} ] && [ "$(sha256sum {name} | cut -d " " -f1)" = {value} ] || exit 22')
+        commands.append(f'jacob_check_file {name} {value}')
     return '\n'.join(commands)
 
 
@@ -219,16 +223,20 @@ def install(ssh,files):
         for name in ('agent.diff.gz','voice-agent.gz','voice-capture',player):
             refs[name]=(name,prior)
     # Choose only pinned paths. Remote output contains indices, never commands.
-    probes=[]
+    probes=['''
+jacob_probe_file() {
+ local_dir=$1
+ local_file=$1/$2
+ [ -d "$local_dir" ] && [ ! -L "$local_dir" ] &&
+ [ -f "$local_file" ] && [ ! -L "$local_file" ] &&
+ { [ "$3" != pcm-output-armhf ] || [ -x "$local_file" ]; } &&
+ [ "$(sha256sum "$local_file" | cut -d " " -f1)" = "$5" ] && echo "$3 $4"
+ return 0
+}
+''']
     for name,(leaf,parents) in refs.items():
         for i,parent in enumerate(parents):
-            path=parent+'/'+leaf
-            executable=f'[ -x {path} ] &&' if name==player else ''
-            probes.append(f"""
-if [ -d {parent} ] && [ ! -L {parent} ] && [ -f {path} ] && [ ! -L {path} ] &&
-   {executable} [ "$(sha256sum {path} | cut -d ' ' -f1)" = {PINS[name]} ]; then
- echo '{name} {i}'
-fi""")
+            probes.append(f'jacob_probe_file {parent} {leaf} {name} {i} {PINS[name]}\n')
     precheck='sh ./expand.sh --check || { echo JACOB_ERROR=ready_reconstruction; exit 22; }' if fit else ':'
     lines=remote(ssh,f"""
 case "$(uname -m)" in armv7*|armv8*|aarch64) ;; *) exit 20;; esac

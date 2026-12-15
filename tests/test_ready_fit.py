@@ -18,7 +18,7 @@ from natural.fit.build import HERE, build_agent, manifest, original, unpack, sha
 from natural.fit.delta import decode
 import test_natural_device as model
 
-ZIP = Path(os.environ.get('JACOB_FIT_ZIP', HERE/'termux/Jacob-Switch.zip'))
+ZIP = Path(os.environ.get('JACOB_FIT_ZIP', HERE/'termux/Jacob-Switch2.zip'))
 QEMU = os.environ.get('JACOB_TEST_QEMU') or shutil.which('qemu-arm')
 
 
@@ -49,6 +49,30 @@ def expected_agent(entries,files,ready):
 
 
 class ReadyStorage(unittest.TestCase):
+    def test_dropbear_exec_limit_all_paths(self):
+        # Capture the actual final argv after the installer quotes the script.
+        # The SSH payload itself (files or private config) travels separately.
+        app=runpy.run_path(str(ZIP))['install'].__globals__
+        _,files,pins,_=load()
+        files.update({'pcm-output-armhf':b'dummy','SHA256SUMS':b'dummy'})
+        sizes=[]
+        def ssh(argv,**kwargs):
+            cmd=argv[-1]
+            sizes.append(len(cmd.encode()))
+            self.assertLessEqual(sizes[-1],9000)
+            self.assertNotIn('private_fixture',cmd)
+            if len(sizes)==1:
+                # The longest paths are in the versions directory.
+                out='NEW\n' + ''.join(k+' 1\n' for k in ('pcm-output-armhf','voice-agent.gz','voice-capture','agent.diff.gz') if k in pins)
+            else:
+                out='OK'
+            return subprocess.CompletedProcess(argv,0,stdout=out.encode())
+        with patch.object(subprocess,'run',ssh),redirect_stdout(io.StringIO()):
+            app['install'](['ssh'],files)
+            app['manage'](['ssh'],'trial','a'*24,b'private_fixture')
+            app['manage'](['ssh'],'rollback')
+        self.assertEqual(len(sizes),4)
+
     def test_exact_published_ready_and_voice(self):
         entries, files, pins, sums = load()
         ready, _ = original('Ready')

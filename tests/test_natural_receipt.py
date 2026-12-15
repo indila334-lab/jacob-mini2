@@ -54,6 +54,7 @@ class Receipt(unittest.TestCase):
 
     def test_switch_layout_with_synthetic_hashes_only(self):
         self.check_compact('switch')
+        self.check_compact('switch2')
 
     def check_compact(self,profile):
         import hashlib
@@ -72,7 +73,7 @@ class Receipt(unittest.TestCase):
         manifest=roll(hashes)
         hashes.update({'MANIFEST.sha256':manifest,'install.py':info['installer_sha256']})
         phone=roll(hashes)
-        self.assertEqual(len(hashes)+1,22 if profile=='switch' else 21)
+        self.assertEqual(len(hashes)+1,22 if profile in ('switch','switch2') else 21)
         compared=compare(profile,dummy,manifest,phone,len(hashes)+1)
         other='fit' if profile=='light' else 'light'
         with self.assertRaisesRegex(ValueError,'snapshot_manifest'):

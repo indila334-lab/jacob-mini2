@@ -6,7 +6,7 @@ Light собирает обновлённый агент Go, сохраняет 
 
 Ветка Pause создаёт только Jacob-Pause.zip. Она добавляет [распознавание паузы](../vad/README.md) в новый агент, без замены проверенных файлов [Light](https://github.com/indila334-lab/jacob-mini2/tree/4b5a7d510c4718cef153d0fa565f6e9e8fca6d0d/natural). Для воспроизведения Light используйте её собственный код сборки.
 
-Ветка Switch выпускает только Jacob-Switch.zip. [Pause-4](../../recovery/baselines/pause-4/) и предыдущие установщики не меняются. Поток предыдущего агента сразу передаётся второй копии compose. Временная копия предыдущего исполняемого файла не требуется. Новый агент и захват проверяются по SHA-256 перед публикацией и перед запуском.
+Ветка Switch выпускает только Jacob-Switch2.zip. [Pause-4](../../recovery/baselines/pause-4/) и предыдущие установщики не меняются. Поток предыдущего агента сразу передаётся второй копии compose. Временная копия предыдущего исполняемого файла не требуется. Новый агент и захват проверяются по SHA-256 перед публикацией и перед запуском.
 
 ## Размещение
 
@@ -21,7 +21,7 @@ Light собирает обновлённый агент Go, сохраняет 
 
 ```sh
 python3 natural/fit/build.py /tmp/jacob-switch-build
-JACOB_FIT_ZIP=/tmp/jacob-switch-build/Jacob-Switch.zip PYTHONPATH=tests python3 -m unittest -v test_ready_fit
+JACOB_FIT_ZIP=/tmp/jacob-switch-build/Jacob-Switch2.zip PYTHONPATH=tests python3 -m unittest -v test_ready_fit
 ```
 
 Для исполнения ARM-помощника на компьютере задайте путь к `qemu-arm` через `JACOB_TEST_QEMU`, для BusyBox — `JACOB_TEST_BUSYBOX`. Без эмулятора не заявлять испытание ARM. В `delta.py` есть дополнительный декодер на Python, для которого библиотека bsdiff4 не требуется.
