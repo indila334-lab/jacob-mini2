@@ -46,11 +46,14 @@ def assemble(out):
             raise ValueError(name)
         contents[name] = path.read_bytes()
 
-    for item in ['Cargo.lock','README.md','build.sh','bundle.py','capture.rs','go.mod',
+    for path in (HERE/'wake').iterdir():
+        if path.suffix in ('.md','.py','.f32','.json'):
+            add('source/natural/wake/'+path.name,path)
+    for item in ['Cargo.lock','README.md','build.sh','cue.rs','add_drain.py','bundle.py','capture.rs','go.mod',
                  'go.sum','phone.in','termux_zip.py',*(p.name for p in HERE.glob('*.go')),
                  *('device/'+k for k in files if k.endswith(('.sh','.json')))]:
         add('source/natural/'+item,HERE/item)
-    for item in ['tests/test_natural_device.py','recovery/phone.py.in','recovery/verify_r5.py',
+    for item in ['tests/test_natural_device.py','recovery/baselines/natural-6/receipt.json','recovery/phone.py.in','recovery/verify_r5.py',
                  'recovery/baselines/r5/receipt.json','recovery/baselines/r5/SHA256SUMS',
                  'followup/materialize-source.sh','followup/UPSTREAM_BLOBS.txt']:
         add('source/'+item,root/item)
@@ -75,10 +78,10 @@ def assemble(out):
                 add('licenses/'+folder+'/'+f.name,f)
     info = dict(status='candidate', hardware_verified=False, release=app['RELEASE'],
                 installer_sha256=sha(program), file_bytes=sizes, payload_bytes=sum(sizes.values()),
-                termux_local_dependency='verified R5 '+player, sha256=pins)
+                termux_local_dependency='verified Natural (six exchanges) or R5 '+player, sha256=pins)
     contents['release.json'] = (json.dumps(info,indent=2,sort_keys=True)+'\n').encode()
     contents['SHA256SUMS'] = app['manifest'](contents)
-    target = HERE/'termux'/'Jacob-Natural.zip'
+    target = HERE/'termux'/'Jacob-Name.zip'
     target.parent.mkdir(exist_ok=True)
     with zipfile.ZipFile(target,'w') as archive:
         for name, body in sorted(contents.items()):
@@ -89,7 +92,7 @@ def assemble(out):
         assert archive.testzip() is None
         assert {k:archive.read(k) for k in archive.namelist()} == contents
     info['termux_zip_sha256'] = sha(target.read_bytes())
-    (HERE/'release.json').write_text(json.dumps(info,indent=2,sort_keys=True)+'\n')
+    (HERE/'name-release.json').write_text(json.dumps(info,indent=2,sort_keys=True)+'\n')
     print(info['termux_zip_sha256'],target.name,info['release'],info['payload_bytes'])
 
 

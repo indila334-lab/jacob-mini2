@@ -35,6 +35,8 @@ work="$out/audio"
 mkdir -p "$work"
 cp -R satellite/crates "$work/"
 cp satellite/Cargo.toml "$here/Cargo.lock" "$work/"
+python3 "$here/add_drain.py" "$work"
+cp "$here/cue.rs" "$work/crates/pulsar-audio/src/jacob_cue.rs"
 cp "$here/capture.rs" "$work/crates/pulsar-audio/src/bin/jacob_natural.rs"
 cat > "$out/armcc" <<'LINKER'
 #!/bin/sh

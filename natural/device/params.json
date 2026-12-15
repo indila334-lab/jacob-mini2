@@ -1,7 +1,7 @@
 {
-  "profile": "mini2-natural",
-  "derived_from": "312b0c2b5aa7455d5058a118c32a9347ac62c954d94d1e946443602223444d14",
-  "wake_model": "alisa",
+  "profile": "mini2-jacob-name",
+  "derived_from": "69cb4d145b5d875e59dde39ba1879ba34d54451bfe2f540cb3275e8832fd2022",
+  "wake_model": "Джейкоб",
   "followup_from_drain_ms": 30000,
   "pause_ms": 1200,
   "fallback_only_without_classified_speech_ms": 7200,
@@ -15,6 +15,18 @@
   "credentials": "separate owner provisioned private file",
   "capture_warmup_frames": 16,
   "go_memory_limit": "24MiB",
-  "speech_shape": {"adjacent": 0.42, "pitch": 0.55},
-  "absolute_volume_gate": false
+  "speech_shape": {
+    "adjacent": 0.42,
+    "pitch": 0.55
+  },
+  "absolute_volume_gate": false,
+  "name_classifier_sha256": "68e3e8cd2ba710ac3d0d81309a0ade8981a5e545655fe1a45207bf606ea387d5",
+  "wake_min_logit_exclusive": 3.0,
+  "wake_windows": 2,
+  "wake_window_ms": 972,
+  "wake_stride_ms": 60,
+  "local_fallback": "sar0_pad0 KEY_VOICECOMMAND 582",
+  "first_cue_ms": 265,
+  "followup_cue_ms": 158,
+  "retain_onset_after_chime": true
 }

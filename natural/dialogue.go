@@ -18,13 +18,16 @@ var (
 )
 
 type engine struct {
-	mic     func(context.Context, bool) (capture, error)
-	speaker func(context.Context) (player, error)
-	connect func(context.Context) (link, error)
-	allowed func() bool
-	notice  func(string)
-	memory  MemoryHooks
-	session link
+	question   func(context.Context, bool) (capture, error)
+	checkFirst bool
+	wake       func(context.Context) error
+	mic        func(context.Context, bool) (capture, error)
+	speaker    func(context.Context) (player, error)
+	connect    func(context.Context) (link, error)
+	allowed    func() bool
+	notice     func(string)
+	memory     MemoryHooks
+	session    link
 }
 
 // One voice exchange at a time. Never replay a possibly accepted request after
@@ -65,7 +68,16 @@ func (e *engine) connectTurn(ctx context.Context) error {
 // read from a paced live PCM pipe. The small preroll is flushed first.
 // A start or end marker never counts as a release or as a completed reply.
 func (e *engine) input(ctx context.Context, last time.Time) (err error) {
-	src, openErr := e.mic(ctx, !last.IsZero())
+	var src capture
+	var openErr error
+	if e.question != nil {
+		src, openErr = e.question(ctx, last.IsZero())
+		if last.IsZero() {
+			last = time.Now()
+		}
+	} else {
+		src, openErr = e.mic(ctx, !last.IsZero())
+	}
 	if openErr != nil {
 		return errCapture
 	}
@@ -177,6 +189,14 @@ func (e *engine) reply(ctx context.Context) (time.Time, error) {
 				}
 				played = true
 			} else if ev.Type == "stt" && strings.TrimSpace(ev.Text) != "" {
+				if e.checkFirst {
+					e.checkFirst = false
+					if probeMatches(ev.Text) {
+						e.notice("PROBE_MATCH")
+					} else {
+						e.notice("PROBE_OTHER")
+					}
+				}
 				if finishCommand(ev.Text) {
 					return zero, errFinish
 				}
@@ -233,6 +253,11 @@ func (e *engine) conversation(ctx context.Context) (int, error) {
 			return completed, errMuted
 		}
 		e.notice(fmt.Sprintf("TURN_%d", completed+1))
+		if e.wake != nil && previous.IsZero() {
+			if err := e.wake(ctx); err != nil {
+				return completed, err
+			}
+		}
 		err := e.input(ctx, previous)
 		if err == errIdle {
 			e.notice("IDLE")

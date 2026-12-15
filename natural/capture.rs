@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Mini 2: wake or follow-up, cooperative release on stdin plus fd3 receipt.
+// Mini 2: local keyword stream or question, cooperative release on stdin plus fd3 receipt.
 // Derived from firstturn/jacob_stream_capture.rs. No network or audio files.
 // S16LE 16 kHz mono on stdout; bounded queue absorbs connection setup latency.
 #![deny(unsafe_code)]
+#[path = "../jacob_cue.rs"]
+mod cue;
 use pulsar_audio::FrontendEvent;
 use std::os::unix::fs::FileTypeExt;
-use std::{fs, io, os::fd::AsFd, path::PathBuf, process::ExitCode, time::Duration};
+use std::{fs, io, os::fd::AsFd, process::ExitCode, time::Duration};
 use tokio::time::{Instant, MissedTickBehavior};
 use tokio::{
     io::{AsyncReadExt, AsyncWrite, AsyncWriteExt},
@@ -16,7 +18,6 @@ use tokio::{
     },
 };
 const GPIO: &str = "/sys/class/gpio/gpio414/value";
-const WAKE: &str = "/system/vendor/quasar/spotter_models/activation/alisa";
 const SETTLE: usize = 16; // same 512 ms frontend warm-up as the R5 NoGate build
 const QUEUE: usize = 256; // <= 8.2 s of normal 512-sample chunks
 fn unmuted() -> bool {
@@ -59,8 +60,27 @@ async fn wait_stop(stop: &mut Option<watch::Receiver<bool>>) -> Result<(), &'sta
         },
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Mode {
+    Local,
+    First,
+    Follow,
+}
+
+// One voice epoch per source, never a buffer of a previous epoch. 'voice'
+// starts OFF for all questions. The capture device is running, but no live
+// microphone signal enters VQE or the event queue before the cue is drained.
+fn open_epoch(h: &pulsar_audio::FrontendHandle) -> Result<(), &'static str> {
+    if !unmuted() {
+        return Err("muted at ready");
+    }
+    h.set_streaming(true);
+    h.set_detection(true); // upstream flushes ALSA and rejects every old epoch
+    Ok(())
+}
+
 async fn capture(
-    follow: bool,
+    mode: Mode,
     tx: Sender<Vec<u8>>,
     mut stop: Option<watch::Receiver<bool>>,
 ) -> Result<usize, &'static str> {
@@ -72,27 +92,62 @@ async fn capture(
         return Err("wrong model");
     }
     pulsar_alsa::init(m);
-    let (h, mut rx) = pulsar_audio::spawn(m, vec![PathBuf::from(WAKE)], None, true);
+    let (h, mut rx) = pulsar_audio::spawn(m, vec![], None, mode == Mode::Local);
     let disable = OnCaptureExit(Some(|| {
         h.set_streaming(false);
         h.set_detection(false);
     }));
-    if h.frame() != 512 || h.initial_wake_model().as_os_str().is_empty() {
+    if h.frame() != 512 || !h.initial_wake_model().as_os_str().is_empty() {
         return Err("frontend unavailable");
     }
-    // set_detection(false) would suppress VQE audio too. Ignore extra wakes.
-    let mut active = follow;
-    let mut warmup = if follow { SETTLE } else { 0 };
-    if follow {
+    let mut warmup = if mode == Mode::Local { SETTLE } else { 0 };
+    let mut indicator = false;
+    let mut light = None;
+    let mut ready_at = None;
+    if mode == Mode::Local {
         h.set_streaming(true);
+    } else {
+        // Wait for real, clocked capture and processing, not a sleep estimate.
+        loop {
+            let stats = h.stats();
+            if !unmuted() {
+                return Err("mic muted during prepare");
+            }
+            if stats.dropped_frames != 0 {
+                return Err("warmup overrun");
+            }
+            if stats.captured_frames > 0 && stats.chunks >= SETTLE as u64 {
+                break;
+            }
+            tokio::select! {
+                request=wait_stop(&mut stop)=>{request?;return Ok(0);}
+                _=tokio::time::sleep(Duration::from_millis(5))=>{}
+            }
+        }
+        let before = h.stats().captured_frames;
+        // The working directory is private tmpfs for this run. An audio
+        // conflict switches all remaining cues in the same run to visual.
+        if std::path::Path::new("indicator-only").exists() {
+            indicator = true;
+        } else if cue::play(m, mode == Mode::First).is_err() || h.stats().captured_frames <= before
+        {
+            if !unmuted() {
+                return Err("muted at cue");
+            }
+            indicator = true;
+            let _ = fs::write("indicator-only", b"1");
+        }
+        if h.stats().dropped_frames != 0 {
+            return Err("cue overrun");
+        }
+        let finished = Instant::now();
+        open_epoch(&h)?;
+        ready_at = Some(finished);
     }
     let mut pulse = Instant::now();
     let mut total = 0;
     let mut tick = tokio::time::interval(Duration::from_millis(50));
     tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    if !follow {
-        eprintln!("ARMED");
-    }
     loop {
         if !unmuted() {
             return Err("mic muted or unknown");
@@ -113,21 +168,21 @@ async fn capture(
                 if h.discard_stale_voice(&ev){continue;}
                 if !unmuted(){return Err("mic muted");}
                 match ev{
-                    FrontendEvent::Wake{preroll,..}=>{
-                        if !active{
-                            active=true;
-                            h.set_streaming(true);
-                            eprintln!("JACOB_STREAM_WAKE");
-                            submit(&tx,&mut total,&preroll)?;
+                    FrontendEvent::Audio{pcm,..}=>{
+                        if warmup>0 {warmup-=1; continue;}
+                        if let Some(t)=ready_at.take(){
+                            let delay=t.elapsed().as_millis();
+                            if indicator {
+                                light=cue::ReadyLight::show();
+                                eprintln!("{}",if light.is_some(){"CUE_LED"}else{"CUE_TERMINAL"});
+                            } else {
+                                eprintln!("CUE_NOTES");
+                            }
+                            eprintln!("FIRST_FRAME_MS={delay}");
+                            eprintln!("READY");
                         }
-                        h.wake_handled();
-                    }
-                    FrontendEvent::Audio{pcm,..} if active=>{
-                        if warmup>0{
-                            warmup-=1;
-                            if warmup==0{eprintln!("READY");}
-                            continue;
-                        }
+                        // This includes sample zero of the FIRST valid epoch.
+                        if total>=16000 && light.is_some() {light.take();}
                         submit(&tx,&mut total,&pcm)?;
                     }
                     _=>{}
@@ -215,7 +270,7 @@ async fn write_until_stop(
         request=wait_stop(&mut stop)=>request,
     }
 }
-async fn run_ack(follow: bool) -> Result<usize, &'static str> {
+async fn run_ack(mode: Mode) -> Result<usize, &'static str> {
     // Check all pipe types before entering capture. A missing control or
     // acknowledgement channel is an error, never a fallback to live input.
     for path in ["/proc/self/fd/0", "/proc/self/fd/1", "/proc/self/fd/3"] {
@@ -252,7 +307,7 @@ async fn run_ack(follow: bool) -> Result<usize, &'static str> {
     let ((total, ()), ()) = tokio::try_join!(
         async {
             tokio::try_join!(
-                capture(follow, tx, Some(stop.clone())),
+                capture(mode, tx, Some(stop.clone())),
                 write_until_stop(rx, out, Some(stop))
             )
         },
@@ -268,10 +323,15 @@ async fn run_ack(follow: bool) -> Result<usize, &'static str> {
 }
 fn main() -> ExitCode {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
-    let follow = args == ["--follow"];
-    if !follow && args != ["--wake"] {
+    let mode = if args == ["--local"] {
+        Mode::Local
+    } else if args == ["--first"] {
+        Mode::First
+    } else if args == ["--follow"] {
+        Mode::Follow
+    } else {
         return ExitCode::from(2);
-    }
+    };
     pulsar_core::init_logger();
     pulsar_core::add_own_target(module_path!());
     let rt = match tokio::runtime::Builder::new_current_thread()
@@ -282,7 +342,7 @@ fn main() -> ExitCode {
         Ok(r) => r,
         Err(_) => return ExitCode::from(1),
     };
-    let result = rt.block_on(run_ack(follow));
+    let result = rt.block_on(run_ack(mode));
     match result {
         Ok(total) => {
             eprintln!("JACOB_STREAM_SAMPLES={total}");

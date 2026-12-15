@@ -1,0 +1,6 @@
+{
+  "vits-piper-ru_RU-ruslan-medium-int8.tar.bz2": "sha256:93b9f8c7b34c1420bdc253a0ce5ab1cb6b6be2e8fa26c1f3b36c6189233c3e7e",
+  "vits-piper-ru_RU-irina-medium-int8.tar.bz2": "sha256:b0000a509f7551a80742eed5c43b8eb03f469cb9f0a42f6feee96ce0da0ebab8",
+  "vits-piper-ru_RU-dmitri-medium-int8.tar.bz2": "sha256:7636793307f634ce54c6e65528a91a61683114f1a6635a08caf64ba6c54e6a63",
+  "vits-piper-ru_RU-denis-medium-int8.tar.bz2": "sha256:d710e29eb7854c42461d16d65d3cef753cc559639ca75806edc75ba71f23af66"
+}

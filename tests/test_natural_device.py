@@ -21,7 +21,7 @@ if [ "$1" = serve ]; then
  while :; do sleep 0.3; done
 fi
 sleep 0.6
-printf '{"run":"%s","release":"%s","turns":18,"end":"IDLE","finished_utc":"2026-01-01T00:00:00Z"}\\n' "$3" "$4" > "$d/outcome.json"
+printf '{"run":"%s","release":"%s","turns":18,"end":"IDLE","finished_utc":"2026-01-01T00:00:00Z","trigger":"NAME","cue":"CUE_NOTES","first_frame":"FIRST_FRAME_MS=33","probe":"PROBE_MATCH"}\\n' "$3" "$4" > "$d/outcome.json"
 '''
 
 class NaturalDevice(unittest.TestCase):
@@ -218,6 +218,8 @@ esac''')
         backup=runpy.run_path(str(boot))
         backup['baseline'].__globals__['RELEASE']=a['RELEASE']
         self.assertEqual(backup['baseline'](),b'offline-player')
+        self.assertEqual(boot.stat().st_mode & 0o777, 0o400)
+        (boot.parent/'capture').chmod(0o600)
         (boot.parent/'capture').write_bytes(b'changed')
         with self.assertRaises(ValueError):
             a['monitor'](self.ssh,self.id,self.files)
@@ -256,3 +258,54 @@ esac''')
         self.assertFalse((self.base/'client.json').exists())
         for path in (self.base/'saved').rglob('*'):
             if path.is_file():self.assertNotIn(b'private_fixture',path.read_bytes())
+
+    def test_compact_install_without_changing_parent(self):
+        a=self.app
+        parent=self.base/'saved'/a['SIX']['run']
+        parent.mkdir()
+        player=parent/'pcm-output-armhf'
+        player.write_bytes(self.files['pcm-output-armhf'])
+        player.chmod(0o500)
+        v=Path(a['V'])
+        v.rename(v.parent/'initial')
+        before=player.stat().st_mode
+        a['install'](self.ssh,self.files)
+        self.assertTrue((v/'pcm-output-armhf').samefile(player))
+        self.assertEqual(player.stat().st_mode,before)
+        self.assertTrue((self.root/'running').exists())
+        self.assertFalse((self.base/'enabled').exists())
+        self.assertFalse((self.base/'active').exists())
+
+    def test_verified_six_rejects_replaced_result(self):
+        a=self.app
+        saved=self.root/'six'
+        saved.mkdir()
+        snapshot=dict(self.files)
+        record={'run':self.id,'release':a['RELEASE'],'turns':6,'end':'FINISH_COMMAND'}
+        snapshot.update({'outcome.json':json.dumps(record).encode(),
+                         'verification':b'mode=trial go=0 stock=confirmed\n'})
+        snapshot['MANIFEST.sha256']=a['manifest'](snapshot)
+        snapshot['install.py']=b'fixture-owner-installer'
+        snapshot['PHONE.sha256']=a['manifest'](snapshot)
+        a['SIX']={**record,'snapshot_manifest_sha256':a['digest'](snapshot['MANIFEST.sha256']),
+                  'installer_sha256':a['digest'](snapshot['install.py'])}
+        for name,value in snapshot.items():
+            (saved/name).write_bytes(value)
+        self.assertEqual(a['verified_six'](saved),b'offline-player')
+        snapshot['outcome.json']=b'{}'
+        snapshot.pop('PHONE.sha256')
+        (saved/'outcome.json').write_bytes(b'{}')
+        (saved/'PHONE.sha256').write_bytes(a['manifest'](snapshot))
+        with self.assertRaises(ValueError):
+            a['verified_six'](saved)
+
+    def test_prearm_status_no_prompt(self):
+        from unittest.mock import patch
+        a=self.app
+        lines=iter(['ACTIVE\nTURN_1','ACTIVE\n1 ARMED\nBUTTON_AVAILABLE\nARMED',
+                    'ACTIVE\n1 ARMED\nBUTTON_AVAILABLE\nBOUNDARY_TG006_BLOCKED peak=0.35 required_gt=3.00\nARMED',
+                    'ENDED\nrestore=confirmed'])
+        a['progress']=lambda *args: next(lines)
+        with patch('time.sleep',lambda *_:None):
+            with self.assertRaisesRegex(SystemExit,'confirmed'):
+                a['monitor'](self.ssh,self.id,self.files)

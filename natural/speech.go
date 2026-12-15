@@ -161,3 +161,9 @@ func finishCommand(text string) bool {
 	parts := strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) })
 	return len(parts) == 2 && parts[0] == "джейкоб" && parts[1] == "закончили"
 }
+
+// Optional, non-blocking observation in the owner trial. No transcript retained.
+func probeMatches(text string) bool {
+	words := strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) })
+	return len(words) > 0 && words[0] == "сирень"
+}

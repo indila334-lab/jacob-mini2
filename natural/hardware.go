@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -38,6 +39,7 @@ type device struct {
 
 func (d device) child(ctx context.Context, name string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, filepath.Join(d.dir, name), args...)
+	cmd.Dir = d.dir
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
 	// Do not leak credentials to children.
 	cmd.Env = []string{"PATH=/usr/bin:/bin:/usr/sbin:/sbin", "HOME=/root"}
@@ -57,8 +59,14 @@ func (w *markerWriter) Write(b []byte) (int, error) {
 	}
 	for _, line := range lines[:len(lines)-1] {
 		switch line {
-		case "PULSE", "ARMED", "READY", "JACOB_STREAM_WAKE":
+		case "PULSE", "READY", "CUE_NOTES", "CUE_LED", "CUE_TERMINAL":
 			w.notice(line)
+		default:
+			if value, ok := strings.CutPrefix(line, "FIRST_FRAME_MS="); ok && len(value) <= 9 {
+				if _, err := strconv.ParseUint(value, 10, 32); err == nil {
+					w.notice(line)
+				}
+			}
 		}
 	}
 	return len(b), nil
@@ -71,10 +79,19 @@ type mic struct {
 }
 
 func (d device) openMic(ctx context.Context, follow bool) (capture, error) {
-	arg := "--wake"
+	arg := "--local"
 	if follow {
 		arg = "--follow"
 	}
+	return d.startMic(ctx, arg)
+}
+func (d device) openQuestion(ctx context.Context, first bool) (capture, error) {
+	if first {
+		return d.startMic(ctx, "--first")
+	}
+	return d.startMic(ctx, "--follow")
+}
+func (d device) startMic(ctx context.Context, arg string) (capture, error) {
 	cmd := d.child(ctx, "capture", arg)
 	in, out, e := os.Pipe()
 	if e != nil {
@@ -104,7 +121,7 @@ func (d device) openMic(ctx context.Context, follow bool) (capture, error) {
 		ack.Close()
 		return nil, e
 	}
-	return &mic{cmd, in, stop, ack, follow}, nil
+	return &mic{cmd, in, stop, ack, true}, nil
 }
 
 func (m *mic) ReadFrame(ctx context.Context) (frame, error) {

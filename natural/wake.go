@@ -1,0 +1,86 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"time"
+)
+
+// TG-006 is a local keyword match only, never a question level test.
+const wakeLogit float32 = 3.0
+
+type spotter interface{ push(*frame) (float32, bool) }
+
+func (e *engine) awaitName(ctx context.Context) error {
+	button := findButton()
+	defer button.close()
+	d := newKeyword()
+	if d == nil {
+		return errCapture
+	}
+	return e.localOnly(ctx, d, button.pressed, button != noButton)
+}
+
+// A dedicated source with no link or credential interface. Even the last frame
+// is discarded. The question uses a different child and different pipes.
+func (e *engine) localOnly(ctx context.Context, d spotter, pressed func() bool, button bool) (err error) {
+	if !e.allowed() {
+		return errMuted
+	}
+	src, openErr := e.mic(ctx, false)
+	if openErr != nil {
+		return errCapture
+	}
+	defer func() {
+		if src.Release() != nil {
+			err = errRelease
+		} else {
+			e.notice("SOURCE_RELEASE_ACK")
+		}
+	}()
+	armed := false
+	best := float32(-1000)
+	since := time.Now()
+	for {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if !e.allowed() {
+			return errMuted
+		}
+		f, readErr := src.ReadFrame(ctx)
+		if readErr != nil {
+			return errCapture
+		}
+		if !e.allowed() {
+			return errMuted
+		}
+		if !armed {
+			armed = true
+			if button {
+				e.notice("BUTTON_AVAILABLE")
+			} else {
+				e.notice("BUTTON_UNAVAILABLE")
+			}
+			e.notice("ARMED")
+		}
+		if pressed() {
+			e.notice("BUTTON")
+			return nil
+		}
+		if value, ok := d.push(&f); ok {
+			best = max(best, value)
+			if value > wakeLogit {
+				e.notice("NAME")
+				return nil
+			}
+		}
+		if time.Since(since) > 3*time.Second {
+			if best > -1000 {
+				e.notice(fmt.Sprintf("BOUNDARY_TG006_BLOCKED peak=%.2f required_gt=%.2f", best, wakeLogit))
+			}
+			best = -1000
+			since = time.Now()
+		}
+	}
+}
