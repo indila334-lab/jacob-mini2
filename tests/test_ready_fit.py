@@ -22,8 +22,8 @@ ZIP = Path(os.environ.get('JACOB_FIT_ZIP', HERE/'termux/Jacob-Switch2.zip'))
 QEMU = os.environ.get('JACOB_TEST_QEMU') or shutil.which('qemu-arm')
 
 
-def load():
-    with zipfile.ZipFile(ZIP) as z:
+def load(path=None):
+    with zipfile.ZipFile(path or ZIP) as z:
         entries = {name:z.read(name) for name in z.namelist()}
     if entries.pop('SHA256SUMS') != manifest(entries):
         raise ValueError('bad ZIP')
@@ -48,30 +48,40 @@ def expected_agent(entries,files,ready):
         return build_agent(root,root/'agent')
 
 
+def ssh_requests(path, reference):
+    """Capture final quoted exec strings and stdin separately, without running SSH."""
+    app=runpy.run_path(str(path))['install'].__globals__
+    _,files,pins,sums=load(path)
+    files.update({'pcm-output-armhf':b'dummy','SHA256SUMS':sums})
+    requests=[]
+    def ssh(argv,**kwargs):
+        requests.append((argv[-1],kwargs['input']))
+        out='OK'
+        if len(requests)==1:
+            names=('pcm-output-armhf','voice-agent.gz','voice-capture','agent.diff.gz')
+            out='NEW\n' + ''.join(f'{k} {reference}\n' for k in names if k in pins)
+        return subprocess.CompletedProcess(argv,0,stdout=out.encode())
+    with patch.object(subprocess,'run',ssh),redirect_stdout(io.StringIO()):
+        app['install'](['ssh'],files)
+        app['manage'](['ssh'],'trial','a'*24,b'private_fixture')
+        app['progress'](['ssh'],'a'*24)
+        app['manage'](['ssh'],'rollback')
+        app['connection']=lambda host:['ssh']
+        with patch('sys.argv',[str(path),'--status']),patch.object(os,'umask'):
+            app['main']()
+    return requests
+
+
 class ReadyStorage(unittest.TestCase):
     def test_dropbear_exec_limit_all_paths(self):
-        # Capture the actual final argv after the installer quotes the script.
-        # The SSH payload itself (files or private config) travels separately.
-        app=runpy.run_path(str(ZIP))['install'].__globals__
-        _,files,pins,_=load()
-        files.update({'pcm-output-armhf':b'dummy','SHA256SUMS':b'dummy'})
-        sizes=[]
-        def ssh(argv,**kwargs):
-            cmd=argv[-1]
-            sizes.append(len(cmd.encode()))
-            self.assertLessEqual(sizes[-1],9000)
+        # A reference in versions has a longer path than one in saved.
+        requests=ssh_requests(ZIP,1)
+        self.assertEqual(len(requests),6)
+        self.assertGreater(len(requests[1][1]),9000)
+        self.assertEqual(requests[2][1],b'private_fixture')
+        for cmd,_ in requests:
+            self.assertLessEqual(len(cmd.encode()),9000)
             self.assertNotIn('private_fixture',cmd)
-            if len(sizes)==1:
-                # The longest paths are in the versions directory.
-                out='NEW\n' + ''.join(k+' 1\n' for k in ('pcm-output-armhf','voice-agent.gz','voice-capture','agent.diff.gz') if k in pins)
-            else:
-                out='OK'
-            return subprocess.CompletedProcess(argv,0,stdout=out.encode())
-        with patch.object(subprocess,'run',ssh),redirect_stdout(io.StringIO()):
-            app['install'](['ssh'],files)
-            app['manage'](['ssh'],'trial','a'*24,b'private_fixture')
-            app['manage'](['ssh'],'rollback')
-        self.assertEqual(len(sizes),4)
 
     def test_exact_published_ready_and_voice(self):
         entries, files, pins, sums = load()
@@ -208,7 +218,9 @@ class FitInstaller(unittest.TestCase):
         files['pcm-output-armhf']=b'p'*875164
         (root/'arm').write_bytes(files['compose'])
         (root/'arm').chmod(0o500)
-        files['compose']=f'#!/bin/sh\nexec "{QEMU}" -cpu cortex-a7 "{root}/arm"\n'.encode()
+        # Match the published tar block count as well as the flash allocation.
+        launcher=f'#!/bin/sh\nexec "{QEMU}" -cpu cortex-a7 "{root}/arm"\n#'.encode()
+        files['compose']=launcher.ljust(len(files['compose']),b' ')
         self.old=populate(self.app,self.base,files)
         self.v=Path(self.app['V'])
         self.checkpoint=before(self.old)

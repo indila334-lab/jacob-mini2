@@ -37,7 +37,10 @@ class ContextHandoffTests(unittest.TestCase):
         self.assertGreaterEqual(len(dates), 4)
         keys = [(int(year), 12, int(day)) for day, year in dates]
         self.assertEqual(keys, sorted(keys, reverse=True))
-        self.assertEqual(dates[0], ("15", "2026"))
+        self.assertIn(("15", "2026"), dates)
+        current = re.search(r"(?m)^## СЕЙЧАС · (\d{1,2}) декабря (\d{4}),", self.current)
+        self.assertIsNotNone(current)
+        self.assertEqual(dates[0], current.groups())
 
     def test_explicit_phone_vs_device_and_history(self):
         for token in ("PHONE VERIFIED", "DEVICE VERIFIED", "CI", "HISTORY", "PLAN"):

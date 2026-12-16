@@ -37,6 +37,20 @@ class Receipt(unittest.TestCase):
                 r['phone_manifest_sha256'],r['phone_files']).items():
             self.assertEqual(expected,(path/name).read_bytes())
 
+    def test_switch2_owner_copy_distinguishes_the_phone_installer(self):
+        path=self.original.parent/'switch2-10'
+        r=json.loads((path/'receipt.json').read_text())
+        self.assertEqual((r['turns'],r['new_sessions'],r['other_ends']),(10,0,0))
+        self.assertEqual((r['end'],r['stock_restore']),('FINISH_COMMAND','confirmed'))
+        self.assertEqual(r['other_changes'],2)
+        self.assertIsNone(r['verified_group_role'])
+        self.assertIsNone(r['all_lights_verified'])
+        args=(r['result_sha256'],r['snapshot_manifest_sha256'],r['phone_manifest_sha256'],r['phone_files'])
+        for name,expected in compare('switch2',*args).items():
+            self.assertEqual(expected,(path/name).read_bytes())
+        with self.assertRaisesRegex(ValueError,'phone_manifest_or_count'):
+            compare('switch',*args)
+
     def test_cannot_substitute_fit_for_voice_or_a_different_result(self):
         for key,value in [('profile','fit'),('profile','light'),('profile','ready'),('manifest','0'*64),
                           ('phone','0'*64),('result','0'*64),('files',21),('result','wrong')]:
