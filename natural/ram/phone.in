@@ -240,7 +240,7 @@ def checked_outcome(line,run,expected):
     check(re.fullmatch('[a-f0-9]{64}',expected) and digest(raw)==expected,'outcome_sha')
     data=json.loads(raw)
     nums=('turns','extra_changes','context_limits','new_sessions','other_ends','after_limit')
-    fields={'run':run,'release':RELEASE,'end':'FINISH_COMMAND|IDLE','trigger':'NAME|BUTTON',
+    fields={'run':run,'release':RELEASE,'end':'FINISH_COMMAND|IDLE|REQUEST_ON|REQUEST_OFF|REQUEST_CANCEL','trigger':'NAME|BUTTON',
             'finished_utc':'[0-9TZ:-]{20}','cue':'CUE_NOTES|CUE_LED|CUE_TERMINAL|',
             'first_frame':'FIRST_FRAME_MS=[0-9]{1,12}|','probe':'PROBE_MATCH|PROBE_OTHER|',
             'light_changes':'[01]{6}','check':''}
@@ -363,13 +363,27 @@ def finish(run,files,lines,display):
     copy['PHONE.sha256']=manifest(copy)
     publish_private(folder,copy,kit_path())
     verify_phone(folder,copy)
-    if accepted:
+    if accepted and result['end'].startswith('REQUEST_'):
+        print('RAM_INPUT_SAVED  Сохранён результат распознавания. Переключение света проверяется отдельно.')
+    elif accepted:
         print('В turns входят завершённые ответы и команды LIGHT_FAST без озвучки.')
         print(f"RAM_TRIAL_SAVED turns={result['turns']} end={result['end']} NEW_SESSIONS={result['new_sessions']}")
     else:
         print('RAM_OBSERVATION_SAVED  Успешный голосовой запуск не подтверждён.')
     print('ID='+run+' MANIFEST='+digest(copy['MANIFEST.sha256']))
     print('PHONE_COPY_VERIFIED files='+str(len(copy))+' result='+digest(raw)+' lights='+digest(copy['light-results.json'])+' phone='+digest(copy['PHONE.sha256']),flush=True)
+
+    return result if accepted else None
+
+
+def stock_ready(ssh,run):
+    script=paths(run)+f'''
+cd "$v"
+{verify_cmd({'common.sh':PINS['common.sh']})}
+. ./common.sh
+stock_up && stock_config && unmuted && [ ! -e "$lock" ] && [ ! -L "$lock" ] && echo READY
+'''
+    return remote(ssh,script)=='READY'
 
 
 def watch(ssh,run,files,display,stop=False):
@@ -382,8 +396,7 @@ def watch(ssh,run,files,display,stop=False):
             return
         display.show(lines[1:],lines[0]=='ACTIVE')
         if lines[0]!='ACTIVE':
-            finish(run,files,lines,display)
-            return
+            return finish(run,files,lines,display)
         time.sleep(0.35)
 
 
@@ -396,7 +409,10 @@ def main():
     modes.add_argument('--rollback',metavar='ID')
     parser.add_argument('--host')
     parser.add_argument('--quick-light',action='store_true',help='После подтверждённого переключения сразу слушать следующую просьбу')
+    parser.add_argument('--chandelier',action='store_true',help='Одна команда люстре с телефона после возврата Алисы')
     args=parser.parse_args()
+    if args.chandelier and (not args.trial or args.quick_light):
+        parser.error('--chandelier requires a fresh trial without --quick-light')
     if args.quick_light and not args.trial:
         parser.error("--quick-light requires --trial")
     run=args.resume or args.rollback or secrets.token_hex(12)
@@ -409,21 +425,38 @@ def main():
     files=files_for_trial()
     prepare(files)
     if args.trial:
-        secret=owner_file(args.quick_light)
+        if args.chandelier:
+            import handoff
+            plan=handoff.prepare_lights(HOME)
+            secret=json.dumps(dict(json.loads(config()),chandelier=True),separators=(',',':')).encode()
+            check(len(secret)<=8192,'config_size')
+            print('Люстра · три лампы сверены. После имени скажите «Включи люстру» или «Выключи люстру».')
+            print('Одна фраза завершит разговор. Телефон отправит команду только после возврата Алисы.')
+        else:
+            secret=owner_file(args.quick_light)
         if args.quick_light:
             print("QUICK_LIGHT  После успешного переключения дождитесь сигнала или зелёного кольца. Ошибки остаются голосом.")
         print('ID='+run+'  При потере связи — --resume '+run,flush=True)
         print('Пока идёт проба, оставьте Termux открытым на экране. При долгой паузе в опросе вернётся Алиса.',flush=True)
-        print('Остановка — «Джейкоб, закончили» или Ctrl+C. Подождите возврата Алисы.',flush=True)
+        if args.chandelier:
+            print('Ctrl+C отменяет пробу. Дождитесь возврата Алисы. При восстановлении по ID команда не выполняется.',flush=True)
+        else:
+            print('Остановка — «Джейкоб, закончили» или Ctrl+C. Подождите возврата Алисы.',flush=True)
         stage(ssh,run,files)
     try:
         if args.trial:
             check(manage(ssh,run,'trial',secret)=='STARTED='+run,'start')
             del secret
-        watch(ssh,run,files,display)
+        receipt=watch(ssh,run,files,display)
     except KeyboardInterrupt:
         print('Останавливаю пробу. Жду возврата Алисы.',flush=True)
         watch(ssh,run,files,display,True)
+        return
+    if args.trial and args.chandelier:
+        try:
+            handoff.after_restore(HOME,root(),plan,receipt,lambda: stock_ready(ssh,run))
+        except KeyboardInterrupt:
+            print('Остановлено. Алиса уже вернулась. Если запрос ушёл, проверьте свет. Повтора не будет.')
 
 
 if __name__=='__main__':

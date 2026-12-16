@@ -14,6 +14,7 @@ var (
 	errNoTranscript = errors.New("no transcription before end of reply")
 	errNoAnswer     = errors.New("no audio in reply")
 	errLocal        = errors.New("command handled locally")
+	errHandoff      = errors.New("one local request for the phone")
 	errFinish       = errors.New("end by owner")
 	errCloud        = errors.New("cloud disconnected")
 	errCapture      = errors.New("capture")
@@ -36,6 +37,7 @@ type waitPad interface {
 }
 
 type engine struct {
+	chandelier      bool
 	quickVerified   bool
 	pendingLight    *lightTail
 	waitButton      func() waitPad
@@ -306,6 +308,9 @@ func (e *engine) reply(ctx context.Context) (time.Time, error) {
 				continue
 			}
 			if ev.audio != nil {
+				if e.chandelier {
+					return zero, errNoTranscript
+				}
 				if !speaking {
 					return zero, e.cloudFailure("AUDIO_OUT_OF_ORDER")
 				}
@@ -343,6 +348,13 @@ func (e *engine) reply(ctx context.Context) (time.Time, error) {
 			} else if ev.Type == "stt" {
 				if question != "" || played || suppressed {
 					continue
+				}
+				if e.chandelier {
+					if ctx.Err() != nil {
+						return zero, ctx.Err()
+					}
+					e.notice(chandelierIntent(ev.Text))
+					return zero, errHandoff
 				}
 				if e.checkFirst {
 					e.checkFirst = false
@@ -469,6 +481,16 @@ func (e *engine) conversation(ctx context.Context) (int, error) {
 			return completed, err
 		}
 		when, err := e.reply(ctx)
+		if e.chandelier {
+			// One capture only. Never replay a late or second transcript.
+			if err == errHandoff && ctx.Err() == nil && e.allowed() {
+				return 1, nil
+			}
+			if err == nil || err == errHandoff {
+				return 0, errNoTranscript
+			}
+			return 0, err
+		}
 		if err == errCenter {
 			// Close the old wire before a new acquisition so a late STT
 			// cannot be mistaken for the next command. No automatic replay.

@@ -1,0 +1,31 @@
+{
+  "file_bytes": {
+    "SHA256SUMS": 616,
+    "agent": 8519804,
+    "capture": 701496,
+    "common.sh": 5251,
+    "controller.sh": 3238,
+    "guardian.sh": 953,
+    "params.json": 2507,
+    "pcm-output-armhf": 875164,
+    "trial.sh": 2834
+  },
+  "flash_kib": 0,
+  "hardware_verified": false,
+  "installer_sha256": "71ad2a617a2242f79f705c930dadd28822f98cb64e54a3a3e862f2e116b40939",
+  "payload_bytes": 10111863,
+  "release": "3031f932b7c3fa37201ec745c82384956fef503623ec7f94c34b16c3154bd124",
+  "sha256": {
+    "agent": "393a23a342fa5835bffe3ec5bc7dda7baa4a241ecea9ca3701d52897ee4b8dcd",
+    "capture": "3df233a800007d0439734cc7f63dd5b4f5e87ef54189cbcf0a8550a3f503fb9e",
+    "common.sh": "c38597eaedc6dca0c8287c1f0597ee38f64ff611b77616f22a59cbe53056033a",
+    "controller.sh": "1d5bbbbe1761635ffa7b8ab5550a58a6926e52508908ac580a9d3f509fff0041",
+    "guardian.sh": "b839948162f4c32f10e284980d5f2d79d8aff0d60beb8cfccefefe9abaf0a4f5",
+    "params.json": "7d780e4d6ec600707b2924b74ad721702dede8f1518ef36c634f6b052cfab121",
+    "pcm-output-armhf": "0948f9ffda5ca75d44a4d9a4ce410abdbe6f68653a20dab750f38da12a30267c",
+    "trial.sh": "8bba660cfc04494250be4007418a88f260dde43c750e344150ca3f61ed375a89"
+  },
+  "source_zip_sha256": "5376056c978efb946a903babacdbee4221b9cb1978a09f10be5939777b9f37f3",
+  "status": "candidate",
+  "termux_zip_sha256": "c1d08fac01b5186b096218439b1b601c2f4b8c5f50f1a5732b503472b2736a8a"
+}

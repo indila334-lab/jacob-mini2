@@ -193,7 +193,7 @@ func (p *progress) notice(event string) {
 		_ = atomicFile(filepath.Join(p.dir, "diagnostic"), []byte(event+"\n"))
 		return
 	}
-	if event == "IDLE" || event == "FINISH_COMMAND" || event == "CHECK_COMPLETE" {
+	if event == "REQUEST_ON" || event == "REQUEST_OFF" || event == "REQUEST_CANCEL" || event == "IDLE" || event == "FINISH_COMMAND" || event == "CHECK_COMPLETE" {
 		p.end = event
 	}
 	_ = atomicFile(filepath.Join(p.dir, "state"), []byte(event+"\n"))
@@ -223,6 +223,9 @@ func (p *progress) save(run, release string, turns int) error {
 func execute(ctx context.Context, dir, run, release string, trial bool) int {
 	cfg, err := loadCredentials(filepath.Join(dir, "client.json"))
 	if err != nil {
+		return 2
+	}
+	if cfg.Chandelier && (!trial || cfg.Home != nil || cfg.Probe != nil || cfg.QuickLight) {
 		return 2
 	}
 	p := &progress{dir: dir}
@@ -259,6 +262,12 @@ func execute(ctx context.Context, dir, run, release string, trial bool) int {
 		return nil
 	}
 	e.checkFirst = trial && cfg.Probe == nil
+	if cfg.Chandelier {
+		e.chandelier = true
+		e.local = nil
+		e.recoverLink = false
+		e.checkFirst = false
+	}
 	if cfg.Probe != nil {
 		e.probe = &memoryProbe{cfg: *cfg.Probe}
 		if cfg.Probe.Mode == "native" {
@@ -302,6 +311,9 @@ func execute(ctx context.Context, dir, run, release string, trial bool) int {
 				p.notice("MUTED")
 			}
 			return 6
+		}
+		if cfg.Chandelier && !unmuted() {
+			return 4
 		}
 		if turns > 0 {
 			if p.save(run, release, turns) != nil {

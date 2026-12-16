@@ -1,4 +1,4 @@
-"""Build Switch5 RAM using the pinned Switch3 capture, controller and recovery."""
+"""Build Switch6 RAM using the pinned Switch3 capture, controller and recovery."""
 import argparse
 import ast
 import base64
@@ -77,7 +77,7 @@ def replace_once(s, old, new):
     return s.replace(old,new)
 
 
-def scripts(source):
+def scripts(source, handoff=False):
     common = source['common.sh'].decode()
     common = replace_once(common,'base=/data/opt/jacob-natural\n','')
     common = replace_once(common,'boot=/etc/init.d/S99zzjacob\n','')
@@ -87,6 +87,9 @@ def scripts(source):
     common = replace_once(common, ' rm -f "$d/client.json" "$d/agent" "$d/capture"',
                           ' rm -f "$d/client.json" "$d/agent" "$d/capture"\n discard_payload')
     common += '\n' + (HERE/'helpers.sh').read_text()
+    if handoff:
+        common = replace_once(common, 'IDLE|FINISH_COMMAND|CHECK_COMPLETE',
+                              'IDLE|FINISH_COMMAND|CHECK_COMPLETE|REQUEST_ON|REQUEST_OFF|REQUEST_CANCEL')
     guardian = source['guardian.sh'].decode()
     controller = source['controller.sh'].decode()
     controller = replace_once(controller, 'case "$mode" in trial|serve) ;; *) fail mode;; esac',
@@ -142,9 +145,9 @@ def build(out):
     with tempfile.TemporaryDirectory() as work:
         agent = build_agent(NATURAL, Path(work)/'agent')
     params = json.loads(source['params.json'])
-    params.update(profile='mini2-switch5-ram', derived_from=sha(original_files['DEVICE.sha256']),
+    params.update(profile='mini2-switch6-ram', derived_from=sha(original_files['DEVICE.sha256']),
                   service_activation='locked', storage='private phone kit and tmpfs trial only')
-    files = {**scripts(source),'agent':agent, 'capture':capture,
+    files = {**scripts(source,handoff=True),'agent':agent, 'capture':capture,
              'params.json':(json.dumps(params,indent=2,ensure_ascii=False)+'\n').encode()}
     program,sums,pins = make_program(original_files['__main__.py'],files,player)
     sizes = {k:len(v) for k,v in files.items()}
@@ -154,6 +157,12 @@ def build(out):
                     file_bytes=sizes, payload_bytes=sum(sizes.values()), flash_kib=0)
     content = {'__main__.py':program, 'DEVICE.sha256':sums,
                'release.json':(json.dumps(metadata,indent=2,sort_keys=True)+'\n').encode()}
+    content['handoff.py'] = (HERE/'handoff.py').read_bytes()
+    content['light_map.py'] = (NATURAL/'termux'/'Jacob-Map.py').read_bytes()
+    # Keep the published two-bulb comparison byte-identical. For this
+    # group, report an HTTP-level refusal against every selected member.
+    content['group_light.py'] = replace_once((NATURAL/'corridor.py').read_text(),
+        'return [error, error]', 'return [error] * len(refs)').encode()
     for k,data in original_files.items():
         if k.startswith(('licenses/','source/natural/')) and (k.startswith('licenses/') or
                 k.endswith(('.go','.mod','.sum','.f32','.q16','LICENSE','.rs','Cargo.lock','Cargo.toml','.c'))):
@@ -164,7 +173,7 @@ def build(out):
         content['source/natural/'+path.name]=path.read_bytes()
     content['SHA256SUMS']=manifest(content)
     out.mkdir(parents=True,exist_ok=True)
-    target=out/'Jacob-Switch5-RAM.zip'
+    target=out/'Jacob-Switch6-RAM.zip'
     with zipfile.ZipFile(target,'w') as archive:
         for name,data in sorted(content.items()):
             entry=zipfile.ZipInfo(name)
@@ -174,7 +183,7 @@ def build(out):
         if z.testzip() is not None or any(z.read(k)!=data for k,data in content.items()):
             raise ValueError('mismatch')
     metadata['termux_zip_sha256']=sha(target.read_bytes())
-    (out/'switch5-ram-release.json').write_text(json.dumps(metadata,indent=2,sort_keys=True)+'\n')
+    (out/'switch6-ram-release.json').write_text(json.dumps(metadata,indent=2,sort_keys=True)+'\n')
     print(target.name,metadata['termux_zip_sha256'],sha(sums),metadata['payload_bytes'])
 
 
