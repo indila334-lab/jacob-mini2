@@ -44,7 +44,22 @@ def root():
 
 
 def kit_path():
-    return root()/'kits'/RELEASE/digest(installer_source())
+    kits=root()/'kits'
+    check(not kits.is_symlink() and not (kits/RELEASE).is_symlink(),'kit_path')
+    return kits/RELEASE/digest(installer_source())
+
+
+def saved_player(folder):
+    check(not folder.is_symlink() and regular(folder/'PHONE.sha256'),'backup_path')
+    names=[*PINS,'SHA256SUMS','install.py']
+    if (folder/'MANIFEST.sha256').exists():
+        names+=['MANIFEST.sha256','verification','light-results.json',
+                'outcome.json' if (folder/'outcome.json').exists() else 'observation.json']
+    check(all(regular(folder/n) for n in names),'backup_files')
+    data={n:(folder/n).read_bytes() for n in names}
+    check(manifest(data)==(folder/'PHONE.sha256').read_bytes() and
+          digest(data['SHA256SUMS'])==RELEASE and data['install.py']==installer_source(),'phone_manifest')
+    return data['pcm-output-armhf']
 
 
 def files_for_trial():
@@ -97,8 +112,8 @@ def owner_file():
             check(isinstance(d,dict) and set(d)=={'id','type'} and suitable(d) and
                   d['id'] not in selected and (len(refs)==1 or is_light(d['type'])),'home_member')
             selected.add(d['id'])
-    check(all(WORD.fullmatch(k) and role in lights and k not in RESERVED-{'свет'} for k,role in words.items()),'home_words')
-    # Never ask for a new token or make a write if discovery is unavailable.
+    check(all(WORD.fullmatch(k) and role in lights for k,role in words.items()),'home_words')
+    # Discovery is optional. Do not edit the existing private bindings.
     try:
         inventory=fetch_home(token)
     except (SystemExit,ValueError,TypeError,OSError):

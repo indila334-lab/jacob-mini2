@@ -50,7 +50,7 @@ def helpers(program):
     digest manifest check verify_r5 require regular config connection stream
     HOME_INFO LIGHT_TYPES NoHomeRedirect home_token fetch_home is_light suitable
     home_path sync_dir read_private installer_source verified_six publish_private
-    saved_player baseline VOICE_PHASES SWITCH_HELP LIGHT_ROLE SWITCH_LINE
+    baseline VOICE_PHASES SWITCH_HELP LIGHT_ROLE SWITCH_LINE
     light_title report_voice LIGHT_HELP light_help
     """.split())
     lines = program.splitlines(keepends=True)
