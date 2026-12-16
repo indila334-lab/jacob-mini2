@@ -1,0 +1,402 @@
+#!/usr/bin/env python3
+"""Jacob Switch3 RAM trial. Private phone archive, no persistent device installation."""
+import argparse
+import base64
+import gzip
+import hashlib
+import io
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shlex
+import shutil
+import stat
+import subprocess
+import sys
+import tarfile
+import time
+import urllib.error
+import urllib.request
+from urllib.parse import urlsplit, parse_qs
+import zipfile
+
+HOME=Path.home()
+SHM='/dev/shm'
+
+# PINNED_HELPERS
+
+# LOCAL_NAMES
+
+# PACKED_KIT
+
+
+def root():
+    d=HOME
+    for part in ('jacob-working','natural','ram'):
+        d=d/part
+        check(not d.is_symlink(),'private_path')
+        if d.exists():
+            check(d.is_dir() and d.stat().st_uid==os.getuid(),'private_owner')
+    return d
+
+
+def kit_path():
+    return root()/'kits'/RELEASE/digest(installer_source())
+
+
+def files_for_trial():
+    blob=base64.b64decode(PACKED)
+    check(digest(blob)==PAYLOAD_SHA,'package')
+    with tarfile.open(fileobj=io.BytesIO(blob),mode='r:gz') as archive:
+        files={entry.name:archive.extractfile(entry).read() for entry in archive if entry.isfile()}
+    files['pcm-output-armhf']=baseline()
+    check({n:digest(b) for n,b in files.items()}==PINS,'components')
+    files['SHA256SUMS']=manifest(files)
+    check(digest(files['SHA256SUMS'])==RELEASE,'release')
+    return files
+
+
+def prepare(files):
+    folder=kit_path()
+    for path in (root()/'kits', folder.parent, folder):
+        check(not path.is_symlink(),'kit_path')
+    items={**files,'install.py':installer_source()}
+    items['PHONE.sha256']=manifest(items)
+    publish_private(folder,items)
+    verify_phone(folder,items)
+    print(f'RAM_KIT_VERIFIED files={len(items)} sha256={digest(items["PHONE.sha256"])}',flush=True)
+    return folder
+
+
+def verify_phone(folder,items):
+    check(not folder.is_symlink() and folder.is_dir() and folder.stat().st_mode & 0o077==0,'private_copy')
+    check(set(p.name for p in folder.iterdir())==set(items),'phone_inventory')
+    for name,data in items.items():
+        path=folder/name
+        check(regular(path) and stat.S_IMODE(path.stat().st_mode)==0o400 and
+              path.stat().st_uid==os.getuid() and path.read_bytes()==data,'phone_readback')
+
+
+def owner_file():
+    # The saved selection wins. The extra spellings live for this trial only.
+    owner=json.loads(config())
+    data=read_private(home_path(HOME))
+    check(isinstance(data,dict),'home_missing')
+    token=home_token(data['token'])
+    lights=data['lights']
+    words=data.get('words',{})
+    check(isinstance(lights,dict) and lights and isinstance(words,dict),'home_data')
+    selected=set()
+    for role,refs in lights.items():
+        check(re.fullmatch(r'lamp|backlight2?|extra[1-9][0-9]{0,3}',role) and
+              isinstance(refs,list) and refs,'home_role')
+        for d in refs:
+            check(isinstance(d,dict) and set(d)=={'id','type'} and suitable(d) and
+                  d['id'] not in selected and (len(refs)==1 or is_light(d['type'])),'home_member')
+            selected.add(d['id'])
+    check(all(WORD.fullmatch(k) and role in lights and k not in RESERVED-{'свет'} for k,role in words.items()),'home_words')
+    # Never ask for a new token or make a write if discovery is unavailable.
+    try:
+        inventory=fetch_home(token)
+    except (SystemExit,ValueError,TypeError,OSError):
+        inventory={}
+        print('HOME_NAMES=local  Список имён сейчас недоступен. Использую сохранённые привязки.')
+    additions,conflicts=name_updates(lights,words,inventory)
+    owner['home']=dict(token=token,lights=lights,words=dict(words))
+    def encode():
+        return json.dumps(owner,ensure_ascii=False,separators=(',',':')).encode()
+    check(len(encode())<=8192,'home_size')
+    for key,role in additions.items():
+        owner['home']['words'][key]=role
+        if len(encode())>8192:
+            del owner['home']['words'][key]
+            conflicts+=1
+    print('HOME_READY='+','.join(sorted(lights)))
+    if conflicts:
+        print('HOME_NAMES_SKIPPED='+str(conflicts)+'  Неоднозначные или лишние варианты пропущены.')
+    for role,title in [('extra1','GROUP1'),('extra3','GROUP3'),('backlight','BACKLIGHT'),('backlight2','BACKLIGHT2')]:
+        if role in lights:
+            print(f'{title} · устройств {len(lights[role])} · вариантов названия {list(owner["home"]["words"].values()).count(role)}')
+    return encode()
+
+
+def remote(ssh,script,data=b''):
+    cmd='sh -c '+shlex.quote('set -eu\numask 077\nulimit -c 0\n'+script)
+    check(len(cmd.encode())<=9000,'ssh_size')
+    proc=subprocess.run(ssh+[cmd],input=data,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=150)
+    text=proc.stdout.decode(errors='replace').strip()
+    if proc.returncode:
+        for line in text.splitlines():
+            if re.fullmatch(r'JACOB_(RAM_KIB|MEMORY_KIB)=available_[0-9]+_required_[0-9]+',line):
+                print(line,flush=True)
+        for line in proc.stderr.decode(errors='replace').splitlines():
+            if re.fullmatch(r'JACOB_(ERROR=[a-z_]{1,48}|MEMORY_KIB=available_[0-9]+_required_[0-9]+)',line):
+                print(line,flush=True)
+        msg={20:'среда Mini 2',21:'путь RAM занят',22:'контрольная сумма комплекта',
+             23:'исполнение из RAM недоступно',24:'мало оперативной памяти',25:'нет этой пробы в RAM',
+             26:'не найден tmpfs',255:'связь SSH'}.get(proc.returncode,'запуск или наблюдение')
+        raise SystemExit(f'Ошибка Mini 2, код {proc.returncode} ({msg}).')
+    return text
+
+
+def tmp_root(run):
+    check(re.fullmatch('[a-f0-9]{24}',run),'run')
+    return SHM+'/jacob-ram.'+run
+
+
+def paths(run):
+    return f'''
+[ -d {SHM} ] && [ ! -L {SHM} ] || exit 26
+awk '$2=="{SHM}" && $3=="tmpfs" && $4 !~ /(^|,)noexec(,|$)/ {{ok=1}} END {{exit !ok}}' /proc/mounts || exit 26
+base={tmp_root(run)}
+v=$base/kit
+d=$base/work
+'''
+
+
+def verify_cmd(names):
+    return '\n'.join(f'[ -f {name} ] && [ ! -L {name} ] && [ "$(sha256sum {name} | cut -d " " -f1)" = {pin} ] || exit 22'
+                     for name,pin in names.items())
+
+
+def stage(ssh,run,files):
+    check(manifest({k:v for k,v in files.items() if k!='SHA256SUMS'})==files['SHA256SUMS'] and
+          digest(files['SHA256SUMS'])==RELEASE,'payload_changed')
+    # Rounded file blocks plus space for the private session metadata/lock.
+    required=sum((len(b)+4095)//4096*4 for b in files.values()) + 48*4
+    script=paths(run)+f'''
+case "$(uname -m)" in armv7*|armv8*|aarch64) ;; *) exit 20;; esac
+for cmd in awk gzip tar setsid nohup pidof cmp sha256sum ln cut df; do command -v "$cmd" >/dev/null || exit 20; done
+free=$(df -k {SHM} | awk 'END {{print $(NF-2)}}')
+avail=$(awk '/^MemAvailable:/ {{print $2}}' /proc/meminfo)
+case "$free:$avail" in *[!0-9:]*|:*|*:) exit 20;; esac
+echo "JACOB_RAM_KIB=available_$free""_required_{required}"
+echo "JACOB_MEMORY_KIB=available_$avail""_required_{required+16000}"
+[ "$free" -ge {required} ] && [ "$avail" -ge {required+16000} ] || exit 24
+mkdir "$base" || exit 21
+trap 'rm -f "$v/agent" "$v/capture" "$v/pcm-output-armhf"' EXIT
+mkdir "$v" "$d"
+cd "$v"
+gzip -dc | tar -xf - || exit 22
+{verify_cmd(dict(PINS, SHA256SUMS=RELEASE))}
+for f in *.sh; do sh -n "$f"; done
+chmod 500 agent capture pcm-output-armhf *.sh
+chmod 400 params.json SHA256SUMS
+[ -x ./agent ] && [ -x ./capture ] && [ -x ./pcm-output-armhf ] || exit 23
+echo {RELEASE} > "$base/release"
+echo RAM_STAGE_VERIFIED
+trap - EXIT
+'''
+    out=remote(ssh,script,gzip.compress(stream(files),compresslevel=3,mtime=0))
+    check(out.splitlines()[-1:] == ['RAM_STAGE_VERIFIED'],'stage')
+    for line in out.splitlines():
+        if re.fullmatch('JACOB_(RAM|MEMORY)_KIB=available_[0-9]+_required_[0-9]+',line):
+            print(line)
+    print('RAM_STAGE_VERIFIED  Комплект в RAM проверен. Автозапуск не менялся.',flush=True)
+
+
+def manage(ssh,run,mode,secret=b''):
+    check(mode in ('trial','poll','stop') and (mode=='trial')==bool(secret),'mode')
+    script=paths(run)+f'''
+[ -d "$base" ] && [ ! -L "$base" ] && [ -d "$v" ] && [ ! -L "$v" ] && [ -d "$d" ] && [ ! -L "$d" ] || exit 25
+cd "$v"
+{verify_cmd({k:v for k,v in PINS.items() if k.endswith('.sh')})}
+sh "$v/trial.sh" {mode} {RELEASE} {run} {secrets.token_hex(8)}
+'''
+    return remote(ssh,script,secret)
+
+
+def checked_outcome(line,run,expected):
+    raw=(line+'\n').encode()
+    check(re.fullmatch('[a-f0-9]{64}',expected) and digest(raw)==expected,'outcome_sha')
+    data=json.loads(raw)
+    nums=('turns','extra_changes','context_limits','new_sessions','other_ends','after_limit')
+    fields={'run':run,'release':RELEASE,'end':'FINISH_COMMAND|IDLE','trigger':'NAME|BUTTON',
+            'finished_utc':'[0-9TZ:-]{20}','cue':'CUE_NOTES|CUE_LED|CUE_TERMINAL|',
+            'first_frame':'FIRST_FRAME_MS=[0-9]{1,12}|','probe':'PROBE_MATCH|PROBE_OTHER|',
+            'light_changes':'[01]{6}','check':''}
+    check(set(data)==set(fields)|set(nums)|{'volume'} and
+          all(isinstance(data[k],str) and re.fullmatch(pattern,data[k]) for k,pattern in fields.items()) and
+          all(type(data[k]) is int and data[k]>=0 for k in nums) and data['turns']>0 and
+          type(data['volume']) is bool and json.dumps(data,separators=(',',':'))==line,'private_outcome')
+    return data,raw
+
+
+LIGHT_ACTION=re.compile('ACTION ([0-9]{1,14}) (('+LIGHT_ROLE+r'_(?:ON|OFF))_(?:ACTION_|CHECK_)?[A-Z_]+)')
+
+
+def safe_lights(lines):
+    findings={}
+    for line in lines:
+        item=LIGHT_ACTION.fullmatch(line)
+        if item and light_help(item[2]):
+            findings[int(item[1])]=(item[2],item[3],None)
+        trace=SWITCH_LINE.fullmatch(line)
+        if trace and trace[2] and trace[9] in SWITCH_HELP:
+            total,asked,done,seen,unknown=map(int,trace.groups()[3:8])
+            if not (0<asked<=total and done<=asked and seen+unknown<=total):
+                continue
+            if (trace[3]=='GROUP' and asked!=total) or (trace[9]=='OK' and done!=asked):
+                continue
+            desc=f'{trace[2]} {trace[3]} {trace[9]} · подтверждений {done}/{asked} · состояние {seen}/{total} · без данных {unknown}'
+            findings[int(trace[1])]=(desc,trace[2],(done,asked,seen,total))
+    return findings
+
+
+class Display:
+    def __init__(self):
+        self.voice=0
+        self.prompt=None
+        self.reminded=False
+        self.lights={}
+        self.last_volume=0
+
+    def show(self,lines,active):
+        self.voice=report_voice(lines,self.voice)
+        for serial,item in sorted(safe_lights(lines).items()):
+            if serial not in self.lights:
+                self.lights[serial]=item
+                if item[2] is None:
+                    print(light_title(item[1]),'·',item[0]+light_help(item[0]),flush=True)
+        for line in lines:
+            volume=re.fullmatch(r'ACTION ([0-9]+) VOLUME_VERIFIED=([0-9]{1,3})',line)
+            if volume and int(volume[1])>self.last_volume and int(volume[2])<=100:
+                self.last_volume=int(volume[1])
+                print('VOLUME_VERIFIED='+volume[2]+'%',flush=True)
+        if not active or not lines:
+            return
+        prompt=re.fullmatch(r'([0-9]+) (ARMED|READY)',lines[0])
+        if not prompt or lines[-1]!=prompt[2] or int(prompt[1])<self.voice:
+            return
+        if prompt[1]!=self.prompt:
+            self.prompt=prompt[1]
+            if prompt[2]=='ARMED':
+                print('ЖДУ ИМЯ. Скажите «Джейкоб». До имени звука нет.',flush=True)
+            else:
+                print('Слушаю. Скажите одну команду без имени.',flush=True)
+        elif prompt[2]=='ARMED' and not self.reminded and any(s.startswith('BOUNDARY_TG006_BLOCKED ') for s in lines):
+            self.reminded=True
+            print('Имя пока не распознано. Можно один раз коснуться средней кнопки.',flush=True)
+
+    def summary(self):
+        items=[]
+        last_counts=None
+        for serial in sorted(self.lights):
+            code,subject,counts=self.lights[serial]
+            if counts:
+                if last_counts:
+                    items.append(last_counts[0])
+                last_counts=(code,subject,counts)
+            else:
+                if last_counts:
+                    label,target,(done,asked,seen,total)=last_counts
+                    if subject==target and code.endswith('_VERIFIED') and done==asked and seen==total:
+                        code+=f' · подтверждений {done}/{asked} · состояние {seen}/{total}'
+                    else:
+                        items.append(label)
+                    last_counts=None
+                items.append(code)
+        if last_counts:
+            items.append(last_counts[0])
+        print('LIGHT_SEEN  Полученные результаты света')
+        if items:
+            for item in items:
+                print(item)
+        else:
+            print('Нет полученных результатов света. Переключение не подтверждено.')
+        return {str(key):value[0] for key,value in sorted(self.lights.items())}
+
+
+def finish(run,files,lines,display):
+    accepted=lines[0]=='SAVED'
+    check(lines[0] in ('SAVED','ENDED'),'trial_state')
+    status=lines[3] if accepted else lines[1]
+    check(status in ('STOCK_RESTORE=confirmed','STOCK_RESTORE=unconfirmed'),'stock')
+    if accepted:
+        check(status=='STOCK_RESTORE=confirmed','restore')
+        result,raw=checked_outcome(lines[1],run,lines[2])
+    else:
+        errors=[s for s in lines if re.fullmatch(r'JACOB_(ERROR=[a-z_]{1,48}|MEMORY_KIB=available_[0-9]+_required_[0-9]+)',s)]
+        for err in errors:
+            print(err,flush=True)
+        raw=json.dumps(dict(run=run,release=RELEASE,accepted=False,diagnostic=errors),sort_keys=True).encode()+b'\n'
+    seen=display.summary()
+    print(status,flush=True)
+    if not files:
+        return
+    record='baseline-' if accepted else 'observation-'
+    folder=root()/(record+run)
+    copy={**files,'outcome.json' if accepted else 'observation.json':raw,
+          'verification':(status+'\n').encode(),
+          'light-results.json':(json.dumps(seen,sort_keys=True,ensure_ascii=False)+'\n').encode()}
+    copy['MANIFEST.sha256']=manifest(copy)
+    copy['install.py']=installer_source()
+    copy['PHONE.sha256']=manifest(copy)
+    publish_private(folder,copy,kit_path())
+    verify_phone(folder,copy)
+    if accepted:
+        print(f"RAM_TRIAL_SAVED turns={result['turns']} end={result['end']} NEW_SESSIONS={result['new_sessions']}")
+    else:
+        print('RAM_OBSERVATION_SAVED  Успешный голосовой запуск не подтверждён.')
+    print('ID='+run+' MANIFEST='+digest(copy['MANIFEST.sha256']))
+    print('PHONE_COPY_VERIFIED files='+str(len(copy))+' result='+digest(raw)+' lights='+digest(copy['light-results.json'])+' phone='+digest(copy['PHONE.sha256']),flush=True)
+
+
+def watch(ssh,run,files,display,stop=False):
+    while True:
+        lines=manage(ssh,run,'stop' if stop else 'poll').splitlines()
+        stop=False
+        check(lines and lines[0] in ('ACTIVE','SAVED','ENDED','STAGED'),'progress')
+        if lines[0]=='STAGED':
+            print('RAM_STAGED  Запуск не подтверждён. Дождитесь сообщения о запуске или проверьте статус.')
+            return
+        display.show(lines[1:],lines[0]=='ACTIVE')
+        if lines[0]!='ACTIVE':
+            finish(run,files,lines,display)
+            return
+        time.sleep(0.35)
+
+
+def main():
+    os.umask(0o077)
+    parser=argparse.ArgumentParser(description=__doc__)
+    modes=parser.add_mutually_exclusive_group(required=True)
+    modes.add_argument('--trial',action='store_true')
+    modes.add_argument('--resume',metavar='ID')
+    modes.add_argument('--rollback',metavar='ID')
+    parser.add_argument('--host')
+    args=parser.parse_args()
+    run=args.resume or args.rollback or secrets.token_hex(12)
+    tmp_root(run)
+    ssh=connection(args.host)
+    display=Display()
+    if args.rollback:
+        watch(ssh,run,None,display,True)
+        return
+    files=files_for_trial()
+    prepare(files)
+    if args.trial:
+        secret=owner_file()
+        print('ID='+run+'  При потере связи — --resume '+run,flush=True)
+        print('Остановка — «Джейкоб, закончили» или Ctrl+C. Подождите возврата Алисы.',flush=True)
+        stage(ssh,run,files)
+    try:
+        if args.trial:
+            check(manage(ssh,run,'trial',secret)=='STARTED='+run,'start')
+            del secret
+        watch(ssh,run,files,display)
+    except KeyboardInterrupt:
+        print('Останавливаю пробу. Жду возврата Алисы.',flush=True)
+        watch(ssh,run,files,display,True)
+
+
+if __name__=='__main__':
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit('Остановлено. Если проба началась, проверьте возврат Алисы через --resume с её ID.')
+    except (OSError,ValueError,TypeError,KeyError,AttributeError,IndexError,subprocess.TimeoutExpired,tarfile.TarError,zipfile.BadZipFile) as exc:
+        sys.exit('RAM_ERROR='+type(exc).__name__+'  Проверьте копию на телефоне. Если запуск начался, используйте --resume с его ID.')
