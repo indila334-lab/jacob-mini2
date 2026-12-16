@@ -231,12 +231,17 @@ func (h *homeAPI) change(ctx context.Context, refs []lightRef, on bool, changed 
 		changed[ref.ID] = true
 		batch = append(batch, map[string]any{"id": ref.ID, "actions": action})
 	}
-	if len(batch) == 0 {
+	group := sharedGroup(groups)
+	// Group GET values can remain stale after a wall switch, even on a
+	// fresh session. One new, explicit request sets the exact native group
+	// once. A matching initial value cannot prove a transition.
+	matching := len(batch) == 0
+	if matching && !(single && group != "") {
 		return "ALREADY"
 	}
 	path := "/devices/actions"
 	body := map[string]any{"devices": batch}
-	if group := sharedGroup(groups); single && group != "" {
+	if single && group != "" {
 		if fail := h.confirmGroup(ctx, group, refs); fail != "" {
 			return fail
 		}
@@ -258,6 +263,9 @@ func (h *homeAPI) change(ctx context.Context, refs []lightRef, on bool, changed 
 	}
 	r.assess(reply.Devices, need)
 	status := h.readBack(ctx, refs, on, r)
+	if matching && status == "VERIFIED" {
+		status = "ACKNOWLEDGED"
+	}
 	if h.observe != nil {
 		h.observe(r.event())
 	}

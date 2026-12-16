@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Jacob Switch3 RAM trial. Private phone archive, no persistent device installation."""
+"""Jacob RAM trial. Private phone archive, no persistent device installation."""
 import argparse
 import base64
 import gzip
@@ -27,6 +27,13 @@ HOME=Path.home()
 SHM='/dev/shm'
 
 # PINNED_HELPERS
+
+LIGHT_HELP['ALREADY']='Такое состояние указано в Яндексе. Изменение не подтверждено.'
+LIGHT_HELP['ACKNOWLEDGED']='Яндекс принял команду. Изменение света не подтверждено.'
+VOICE_PHASES['STRIP_REPLY_MISMATCH']='Озвучка расходится с результатом подсветки. Сверьтесь с LIGHT_SEEN.'
+VOICE_PHASES['LIGHT_FAST']='Яндекс подтвердил переключение. Следующая команда после сигнала или зелёного кольца.'
+VOICE_PHASES['LIGHT_NEW_LINK']='Предыдущий отчёт ещё шёл. Для новой фразы открываю отдельное соединение.'
+VOICE_PHASES['LIGHT_CLARIFY']='Действия не было. Скажите «включи» или «выключи» и название света.'
 
 # LOCAL_NAMES
 
@@ -95,9 +102,11 @@ def verify_phone(folder,items):
               path.stat().st_uid==os.getuid() and path.read_bytes()==data,'phone_readback')
 
 
-def owner_file():
+def owner_file(quick_light=False):
     # The saved selection wins. The extra spellings live for this trial only.
     owner=json.loads(config())
+    if quick_light:
+        owner["quick_light"]=True
     data=read_private(home_path(HOME))
     check(isinstance(data,dict),'home_missing')
     token=home_token(data['token'])
@@ -353,6 +362,7 @@ def finish(run,files,lines,display):
     publish_private(folder,copy,kit_path())
     verify_phone(folder,copy)
     if accepted:
+        print('В turns входят завершённые ответы и команды LIGHT_FAST без озвучки.')
         print(f"RAM_TRIAL_SAVED turns={result['turns']} end={result['end']} NEW_SESSIONS={result['new_sessions']}")
     else:
         print('RAM_OBSERVATION_SAVED  Успешный голосовой запуск не подтверждён.')
@@ -383,7 +393,10 @@ def main():
     modes.add_argument('--resume',metavar='ID')
     modes.add_argument('--rollback',metavar='ID')
     parser.add_argument('--host')
+    parser.add_argument('--quick-light',action='store_true',help='После подтверждённого переключения сразу слушать следующую просьбу')
     args=parser.parse_args()
+    if args.quick_light and not args.trial:
+        parser.error("--quick-light requires --trial")
     run=args.resume or args.rollback or secrets.token_hex(12)
     tmp_root(run)
     ssh=connection(args.host)
@@ -394,8 +407,11 @@ def main():
     files=files_for_trial()
     prepare(files)
     if args.trial:
-        secret=owner_file()
+        secret=owner_file(args.quick_light)
+        if args.quick_light:
+            print("QUICK_LIGHT  После успешного переключения дождитесь сигнала или зелёного кольца. Ошибки остаются голосом.")
         print('ID='+run+'  При потере связи — --resume '+run,flush=True)
+        print('Пока идёт проба, оставьте Termux открытым на экране. При долгой паузе в опросе вернётся Алиса.',flush=True)
         print('Остановка — «Джейкоб, закончили» или Ctrl+C. Подождите возврата Алисы.',flush=True)
         stage(ssh,run,files)
     try:

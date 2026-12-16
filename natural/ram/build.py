@@ -1,4 +1,4 @@
-"""Repack the pinned Switch3 executables with a RAM-only trial and phone archive."""
+"""Build Switch4 RAM using the pinned Switch3 capture, controller and recovery."""
 import argparse
 import ast
 import base64
@@ -9,12 +9,13 @@ from pathlib import Path
 import subprocess
 import sys
 import tarfile
+import tempfile
 import zipfile
 
 HERE = Path(__file__).resolve().parent
 NATURAL = HERE.parent
 sys.path.insert(0, str(NATURAL.parent))
-from natural.fit.build import manifest, sha, unpack
+from natural.fit.build import build_agent, manifest, sha, unpack
 from natural.fit.delta import decode
 
 SWITCH3 = '5376056c978efb946a903babacdbee4221b9cb1978a09f10be5939777b9f37f3'
@@ -67,7 +68,7 @@ def helpers(program):
             names.remove(name)
     if names:
         raise ValueError(names)
-    return '\n'.join(out)
+    return replace_once('\n'.join(out), "'VERIFIED','ALREADY','PARTIAL'", "'VERIFIED','ALREADY','ACKNOWLEDGED','PARTIAL'")
 
 
 def replace_once(s, old, new):
@@ -138,8 +139,10 @@ def make_program(source, files, player_digest):
 
 def build(out):
     original_files, source, agent, capture, player = original()
+    with tempfile.TemporaryDirectory() as work:
+        agent = build_agent(NATURAL, Path(work)/'agent')
     params = json.loads(source['params.json'])
-    params.update(profile='mini2-switch3-ram', derived_from=sha(original_files['DEVICE.sha256']),
+    params.update(profile='mini2-switch4-ram', derived_from=sha(original_files['DEVICE.sha256']),
                   service_activation='locked', storage='private phone kit and tmpfs trial only')
     files = {**scripts(source),'agent':agent, 'capture':capture,
              'params.json':(json.dumps(params,indent=2,ensure_ascii=False)+'\n').encode()}
@@ -157,9 +160,11 @@ def build(out):
             content[k]=data
     for name in ('build.py','phone.in','helpers.sh','trial.sh','bindings.py'):
         content['source/natural/ram/'+name]=(HERE/name).read_bytes()
+    for path in NATURAL.glob('*.go'):
+        content['source/natural/'+path.name]=path.read_bytes()
     content['SHA256SUMS']=manifest(content)
     out.mkdir(parents=True,exist_ok=True)
-    target=out/OUTPUT
+    target=out/'Jacob-Switch4-RAM.zip'
     with zipfile.ZipFile(target,'w') as archive:
         for name,data in sorted(content.items()):
             entry=zipfile.ZipInfo(name)
@@ -169,8 +174,8 @@ def build(out):
         if z.testzip() is not None or any(z.read(k)!=data for k,data in content.items()):
             raise ValueError('mismatch')
     metadata['termux_zip_sha256']=sha(target.read_bytes())
-    (out/'switch3-ram-release.json').write_text(json.dumps(metadata,indent=2,sort_keys=True)+'\n')
-    print(OUTPUT,metadata['termux_zip_sha256'],sha(sums),metadata['payload_bytes'])
+    (out/'switch4-ram-release.json').write_text(json.dumps(metadata,indent=2,sort_keys=True)+'\n')
+    print(target.name,metadata['termux_zip_sha256'],sha(sums),metadata['payload_bytes'])
 
 
 if __name__=='__main__':

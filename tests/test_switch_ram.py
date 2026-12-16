@@ -266,3 +266,36 @@ class Release(unittest.TestCase):
                 tampered[index]=14 if index==4 else '0'*64
                 with self.assertRaises(ValueError):
                     compare(*tampered,observation=observation,confirmed=confirmed)
+
+
+class Switch4Release(unittest.TestCase):
+    def test_exact_agent_sources_guardian_and_phone(self):
+        from recovery.verify_ram_receipt import compare, inventory
+        folder=build.NATURAL
+        archive=folder/'termux'/'Jacob-Switch4-RAM.zip'
+        info=json.loads((folder/'switch4-ram-release.json').read_text())
+        previous=json.loads((folder/'switch3-ram-release.json').read_text())
+        self.assertEqual(info['flash_kib'],0)
+        self.assertEqual(build.sha(archive.read_bytes()),info['termux_zip_sha256'])
+        self.assertEqual({name for name,v in info['sha256'].items() if previous['sha256'][name]!=v},
+                         {'agent','params.json'})
+        with zipfile.ZipFile(archive) as z:
+            files,pins,sums=build.unpack(z.read('__main__.py'))
+            self.assertEqual(info['sha256'],pins)
+            self.assertEqual(build.sha(sums),info['release'])
+            self.assertEqual(build.sha(z.read('__main__.py')),info['installer_sha256'])
+            self.assertIn(b'ACKNOWLEDGED',z.read('source/natural/switch.go'))
+            self.assertIn(b'STRIP_REPLY_MISMATCH',z.read('source/natural/dialogue.go'))
+        a=runpy.run_path(str(archive))['main'].__globals__
+        self.assertNotIn('не отправлена',a['light_help']('GROUP1_OFF_ACKNOWLEDGED'))
+        self.assertIn('Яндекс',a['light_help']('GROUP1_OFF_ALREADY'))
+        result,lights=map(build.sha,[b'synthetic',b'{}\n'])
+        one=inventory({**pins,'SHA256SUMS':build.sha(sums),'outcome.json':result,
+                       'verification':build.sha(b'STOCK_RESTORE=confirmed\n'),'light-results.json':lights})
+        two=inventory({**pins,'SHA256SUMS':build.sha(sums),'outcome.json':result,
+                       'verification':build.sha(b'STOCK_RESTORE=confirmed\n'),'light-results.json':lights,
+                       'MANIFEST.sha256':build.sha(one),'install.py':info['installer_sha256']})
+        args=[result,lights,build.sha(one),build.sha(two),15]
+        self.assertEqual(compare(*args,version='switch4')['PHONE.sha256'],two)
+        with self.assertRaises(ValueError):
+            compare(*args)

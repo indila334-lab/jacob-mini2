@@ -50,7 +50,7 @@ func (w *wire) discover(ctx context.Context, ev event) (forward bool, err error)
 		tools := []any{}
 		if r.Params.Cursor == "" {
 			tools = append(tools, map[string]any{"name": receiptTool,
-				"description": "При просьбе включить или выключить свет, лампу, подсветку, изменить громкость или будильник, сначала узнай результат текущей команды. Повтори его кратко. Не придумывай успех. Это только чтение.",
+				"description": "При просьбе включить или выключить свет, лампу, подсветку, изменить громкость или будильник, сначала узнай результат текущей команды. Произнеси только полученный результат дословно. Сохрани номер подсветки и действие. Не добавляй слово «уже». Не упоминай прошлые команды. Не придумывай успех. Это только чтение.",
 				"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}})
 			if w.noteTest {
 				tools = append(tools, map[string]any{"name": noteTool,

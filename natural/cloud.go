@@ -18,6 +18,7 @@ import (
 )
 
 type credentials struct {
+	QuickLight            bool `json:"quick_light"`
 	URL, Token, MAC, UUID string
 	Home                  *homeConfig
 	Probe                 *probeConfig

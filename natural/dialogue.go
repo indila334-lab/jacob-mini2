@@ -36,6 +36,8 @@ type waitPad interface {
 }
 
 type engine struct {
+	quickVerified   bool
+	pendingLight    *lightTail
 	waitButton      func() waitPad
 	probe           *memoryProbe
 	recoverLink     bool
@@ -58,6 +60,7 @@ type engine struct {
 // One voice exchange at a time. Never replay a possibly accepted request after
 // losing the network. A lost idle connection can be replaced before sending PCM.
 func (e *engine) drop() {
+	e.finishLightTail()
 	if e.session != nil {
 		e.session.Close()
 		e.session = nil
@@ -70,6 +73,11 @@ func (e *engine) cloudFailure(reason string) error {
 
 func (e *engine) connectTurn(ctx context.Context) error {
 	e.failure = ""
+	if !e.finishLightTail() {
+		// New speech won the race. Never forward it into the old reply or
+		// wait for that reply before acquiring the next question.
+		e.disconnected("LIGHT_NEW_LINK")
+	}
 	// A standalone blank STT may have a trailing empty TTS envelope. It cannot
 	// authorize any action or end the next turn. Drain only known idle markers.
 	tail := e.emptyTail
@@ -350,7 +358,13 @@ func (e *engine) reply(ctx context.Context) (time.Time, error) {
 				question = ev.Text
 				e.notice("RECOGNIZED")
 				if e.local != nil {
+					e.quickVerified = false
 					receipt = e.local(ctx, question)
+					if e.quickVerified && receipt != "" {
+						e.startLightTail(ctx, receipt)
+						e.notice("LIGHT_FAST")
+						return time.Now(), errQuickLight
+					}
 				}
 			} else if ev.Type == "tts" {
 				switch ev.State {
@@ -360,6 +374,10 @@ func (e *engine) reply(ctx context.Context) (time.Time, error) {
 					}
 					speaking = true
 				case "sentence_start":
+					if !suppressed && conflictsWithStrip(receipt, ev.Text) {
+						suppressed = true
+						e.notice("STRIP_REPLY_MISMATCH")
+					}
 					if (e.probe != nil || e.memory.consent()) && answer.Len()+len(ev.Text) < 65536 {
 						if answer.Len() > 0 {
 							answer.WriteByte(32)
@@ -484,6 +502,12 @@ func (e *engine) conversation(ctx context.Context) (int, error) {
 				e.notice("LOCAL_COMPLETED")
 			}
 			previous = when
+			continue
+		}
+		if err == errQuickLight {
+			// A confirmed local turn, never a drained or after-limit voice reply.
+			previous = when
+			completed++
 			continue
 		}
 		if err == errFinish {

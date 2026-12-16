@@ -113,7 +113,11 @@ func (s *switchFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 		if json.NewDecoder(r.Body).Decode(&body) != nil {
 			s.t.Fatal("body")
 		}
-		if strings.HasPrefix(s.mode, "devices") {
+		if s.mode == "single" {
+			if path != "/devices/actions" || len(body.Devices) != 1 || body.Devices[0].ID != "a" {
+				s.t.Fatal("single")
+			}
+		} else if strings.HasPrefix(s.mode, "devices") {
 			if path != "/devices/actions" || len(body.Devices) != 2 || len(body.Actions) != 0 {
 				s.t.Fatal("batch")
 			}
@@ -126,6 +130,8 @@ func (s *switchFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 		}
 		a, b := ack("a"), ","+ack("b")
 		switch s.mode {
+		case "single":
+			b = ""
 		case "missing":
 			b = ""
 		case "repeat":

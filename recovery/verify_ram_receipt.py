@@ -1,4 +1,4 @@
-"""Verify the Switch3 RAM phone inventories offline from the four reported digests.
+"""Verify the Switch3/4 RAM phone inventories offline from the four reported digests.
 
 This does not prove a physical switch or create an on-device baseline.
 Incomplete runs are never promoted to successful outcomes.
@@ -15,13 +15,15 @@ else:
     from verify_natural_receipt import NATURAL, inventory, sha
 
 
-def compare(result, lights, manifest, phone, files, *, observation=False, confirmed=True):
+def compare(result, lights, manifest, phone, files, *, observation=False, confirmed=True, version="switch3"):
     if not all(re.fullmatch(r'[0-9a-f]{64}',s) for s in (result,lights,manifest,phone)):
         raise ValueError('invalid_digest')
     if not confirmed and not observation:
         raise ValueError('unconfirmed_restore')
-    info=json.loads((NATURAL/'switch3-ram-release.json').read_text())
-    path=NATURAL/'termux'/'Jacob-Switch3-RAM.zip'
+    if version not in ('switch3','switch4'):
+        raise ValueError('version')
+    info=json.loads((NATURAL/(version+'-ram-release.json')).read_text())
+    path=NATURAL/'termux'/('Jacob-'+version.title()+'-RAM.zip')
     if sha(path.read_bytes())!=info['termux_zip_sha256']:
         raise ValueError('zip_hash')
     pins=info['sha256']
@@ -50,6 +52,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     for key in ('result','lights','manifest','phone'):
         parser.add_argument('--'+key,required=True)
+    parser.add_argument('--version',choices=('switch3','switch4'),default='switch3')
     parser.add_argument('--files',type=int,required=True)
     parser.add_argument('--observation',action='store_true')
     parser.add_argument('--unconfirmed',dest='confirmed',action='store_false')

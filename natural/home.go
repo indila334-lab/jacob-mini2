@@ -204,10 +204,28 @@ func directRequest(s string) string {
 	return s
 }
 
+// Only in the active light channel. Accommodate mistranscribed vocatives
+// without scanning for a verb inside arbitrary reported or negated speech.
+func lightUtterance(text string) string {
+	s := directRequest(text)
+	prefix, rest, ok := strings.Cut(s, " ")
+	if !ok {
+		return s
+	}
+	switch strings.TrimSuffix(prefix, ",") {
+	case "жейков", "жейкоб", "джейков", "джекоб", "джеков", "джейк", "эй", "слушай", "дружище", "друг", "дорогой", "милый", "солнышко":
+		return strings.TrimPrefix(strings.TrimPrefix(rest, "пожалуйста, "), "пожалуйста ")
+	}
+	return s
+}
+
 // Only two explicit infinitives in a direct request. Leave the local volume
 // grammar unchanged. The target must still match an exact private binding.
 func switchRequest(text string) string {
-	s := directRequest(text)
+	s := lightUtterance(text)
+	if target, ok := strings.CutPrefix(s, "я прошу "); ok {
+		s = "можешь " + target
+	}
 	if !strings.HasPrefix(s, "можешь ") && !strings.HasPrefix(s, "можешь, ") {
 		return s
 	}
@@ -277,6 +295,22 @@ func (h *homeAPI) control(ctx context.Context, text string, notice func(string))
 	names, on := lightRequest(text)
 	if len(names) == 0 && h != nil {
 		verb, target, _ := strings.Cut(switchRequest(text), " ")
+		switch lightUtterance(text) {
+		case "я прошу выключить", "я прошу включить", "включи", "выключи":
+			notice("LIGHT_CLARIFY")
+			return "Какой именно свет? Назови действие и свет вместе. Ничего не переключено."
+		case "теперь вторую", "теперь вторую подсветку", "теперь займись второй", "теперь первую", "теперь первую подсветку", "теперь займись первой":
+			notice("LIGHT_CLARIFY")
+			return "Уточни, включить или выключить эту подсветку? Назови действие и подсветку вместе. Ничего не переключено."
+		}
+		if verb == "выключу" || verb == "включу" {
+			// A statement about plans is not permission to change a device.
+			_, bound := h.cfg.Words[target]
+			if targets, _ := lightRequest("выключи " + target); bound || len(targets) > 0 {
+				notice("LIGHT_CLARIFY")
+				return "Уточни, это команда? Скажи «включи» или «выключи» и название света. Ничего не переключено."
+			}
+		}
 		if verb == "включи" || verb == "выключи" {
 			on = verb == "включи"
 			if name, ok := h.cfg.Words[target]; ok {
@@ -345,7 +379,7 @@ func (h *homeAPI) control(ctx context.Context, text string, notice func(string))
 		}
 		label := "Лампа"
 		if strings.HasPrefix(name, "extra") {
-			label = "Выбранный свет"
+			label = "Группа света " + strings.TrimPrefix(name, "extra")
 		}
 		notice(lightRole(name) + cmd + code)
 		if name == "backlight" {
@@ -360,11 +394,29 @@ func (h *homeAPI) control(ctx context.Context, text string, notice func(string))
 		if len(names) == 1 && (failure == "PARTIAL" || failure == "UNCONFIRMED") {
 			outcome = report.describe()
 		}
+		if failure == "ACKNOWLEDGED" {
+			outcome = "Яндекс принял команду. Изменение света не подтверждено."
+		}
 		if failure == "VERIFIED" || failure == "ALREADY" {
 			if code == "ALREADY" {
-				outcome = "уже " + state + "."
+				outcome = "Яндекс показывает «" + state + "». Переход не подтверждён."
 			} else {
 				outcome = "Яндекс подтвердил состояние «" + state + "»."
+				if name == "backlight" || name == "backlight2" {
+					action := "Выключил "
+					if on {
+						action = "Включил "
+					}
+					target := "подсветку"
+					if label == "Первая подсветка" {
+						target = "первую подсветку"
+					}
+					if label == "Вторая подсветка" {
+						target = "вторую подсветку"
+					}
+					result = append(result, action+target+".")
+					continue
+				}
 			}
 		}
 		result = append(result, label+" — "+outcome)
@@ -395,4 +447,30 @@ func lightFailure(code string) string {
 	default:
 		return "Проверь состояние в приложении."
 	}
+}
+
+// Reject a spoken sentence that explicitly names the other strip when a
+// single strip was selected. No text is persisted. Some providers omit
+// sentence text entirely; the current receipt is still mandatory for audio.
+var firstStrip = regexp.MustCompile(`(^|[^а-яё0-9])(перв(ая|ой|ую) подсветк[аиуе]|подсветк[аиуе] (номер )?(один|1))([^а-яё0-9]|$)`)
+var secondStrip = regexp.MustCompile(`(^|[^а-яё0-9])(втор(ая|ой|ую) подсветк[аиуе]|подсветк[аиуе] (номер )?(два|2))([^а-яё0-9]|$)`)
+
+var saysOff = regexp.MustCompile(`(^|[^а-яё])выключ(ен[ао]?|ил[аи]?)([^а-яё]|$)`)
+var saysOn = regexp.MustCompile(`(^|[^а-яё])включ(ен[ао]?|ил[аи]?)([^а-яё]|$)`)
+
+func conflictsWithStrip(receipt, sentence string) bool {
+	if strings.Contains(receipt, ". Вторая подсветка — ") || strings.Contains(receipt, ". Включил вторую подсветку.") || strings.Contains(receipt, ". Выключил вторую подсветку.") {
+		return false
+	}
+	first := strings.HasPrefix(receipt, "Первая подсветка — ") || strings.HasSuffix(receipt, " первую подсветку.")
+	second := strings.HasPrefix(receipt, "Вторая подсветка — ") || strings.HasSuffix(receipt, " вторую подсветку.")
+	if first == second {
+		return false
+	}
+	line := strings.ReplaceAll(strings.ToLower(sentence), "ё", "е")
+	if first && secondStrip.MatchString(line) || second && firstStrip.MatchString(line) {
+		return true
+	}
+	return strings.HasPrefix(receipt, "Включил ") && saysOff.MatchString(line) ||
+		strings.HasPrefix(receipt, "Выключил ") && saysOn.MatchString(line)
 }

@@ -65,7 +65,7 @@ type progress struct {
 const numberedGroup = `GROUP[1-9][0-9]{0,3}`
 
 var numericVoice = regexp.MustCompile(`^(INPUT_MS=[0-9]{1,12},[0-9]{1,12},[0-9]{1,12}|NAME_PEAK=-?[0-9]{1,4}\.[0-9]{2}|SWITCH_RESULT=(` + numberedGroup + `|LAMP|BACKLIGHT2?|OTHER|STRIPS|LAMP_AND_BACKLIGHT)_(ON|OFF),(GROUP|DEVICES)(,[0-9]{1,4}){5},(OK|OFFLINE|UNREACHABLE|BUSY|NOTFOUND|POWER|MIXED|FORBIDDEN|INVALID|DECLINED|MALFORMED|MISSING|UNEXPECTED))$`)
-var groupAction = regexp.MustCompile(`^` + numberedGroup + `_(ON|OFF)_(VERIFIED|ALREADY|PARTIAL|UNCONFIRMED|GROUP_CHANGED|UNBOUND|(ACTION_|CHECK_)?(OFFLINE|AUTH|RATE_LIMIT|FORMAT|UNKNOWN|MISMATCH|NOT_FOUND|NETWORK|UNAVAILABLE|API_ERROR|REJECTED|BLOCKED))$`)
+var groupAction = regexp.MustCompile(`^` + numberedGroup + `_(ON|OFF)_(VERIFIED|ALREADY|ACKNOWLEDGED|PARTIAL|UNCONFIRMED|GROUP_CHANGED|UNBOUND|(ACTION_|CHECK_)?(OFFLINE|AUTH|RATE_LIMIT|FORMAT|UNKNOWN|MISMATCH|NOT_FOUND|NETWORK|UNAVAILABLE|API_ERROR|REJECTED|BLOCKED))$`)
 
 func (p *progress) notice(event string) {
 	p.mu.Lock()
@@ -92,7 +92,7 @@ func (p *progress) notice(event string) {
 		return
 	}
 	switch event {
-	case "RING_ON", "CUE_TAIL_HELD", "WAIT_CANCELLED", "SESSION_CHANGED", "WAIT_NEW_QUESTION", "CONTEXT_LIMIT_EXPLICIT", "NEW_SESSION_REPLIED",
+	case "LIGHT_FAST", "LIGHT_NEW_LINK", "LIGHT_CLARIFY", "STRIP_REPLY_MISMATCH", "RING_ON", "CUE_TAIL_HELD", "WAIT_CANCELLED", "SESSION_CHANGED", "WAIT_NEW_QUESTION", "CONTEXT_LIMIT_EXPLICIT", "NEW_SESSION_REPLIED",
 		"NAME", "NAME_SHIFTED", "BUTTON", "CUE_NOTES", "CUE_LED", "CUE_TERMINAL", "REINVITE",
 		"QUESTION", "ISOLATED_TICKS", "END_PAUSE", "END_FALLBACK", "END_BUTTON", "RECOGNIZED",
 		"EMPTY_STT", "MISSING_STT", "EMPTY_REPLY", "SPEAKING", "PLAYBACK_DRAINED",
@@ -248,7 +248,7 @@ func execute(ctx context.Context, dir, run, release string, trial bool) int {
 		if s := volume.control(c, text, p.notice); s != "" {
 			return s
 		}
-		return home.control(c, text, p.notice)
+		return e.lightControl(c, home, text, cfg.QuickLight && trial)
 	}
 	e.wake = e.awaitName
 	e.question = d.openQuestion
