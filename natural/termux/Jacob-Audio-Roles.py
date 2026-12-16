@@ -55,7 +55,93 @@ LINE = re.compile(r'(?:maind|quasar_launcher2|begemot)=(?:up|absent)|'
                   r'task_matter=(?:mentioned|not_seen)|lock=(?:present|absent)|pcm_[cp]=(?:maind|begemot|launcher|other|unknown|closed)')
 
 
-def connection(home):
+
+# ALSA's owner_pid may be the opening thread. Cross-check its group with
+# the processes holding the capture node. Only stat the node, never open it.
+OWNER = r'''
+export LC_ALL=C
+role() {
+ label=
+ IFS= read -r label < "/proc/$1/comm" || :
+ case "$label" in
+  maind) echo maind;;
+  quasar_launcher*) echo launcher;;
+  begemot) echo begemot;;
+  pulseaudio|pipewire|audioserver|audio_server) echo audio;;
+  *)
+   exe=$(readlink "/proc/$1/exe" 2>/dev/null)
+   case "$exe" in
+    */maind) echo maind;;
+    */quasar_launcher*) echo launcher;;
+    */begemot) echo begemot;;
+    /system/vendor/quasar/*) echo quasar;;
+    '') if [ -n "$label" ]; then echo other; else echo unknown; fi;;
+    *) echo other;;
+   esac;;
+ esac
+}
+holders=
+for node in /dev/snd/pcmC*D*c; do
+ [ -e "$node" ] || continue
+ for dir in /proc/[0-9]*/fd; do
+  for handle in "$dir"/[0-9]*; do
+   [ "$handle" -ef "$node" ] 2>/dev/null || continue
+   pid=${dir%/fd}; pid=${pid##*/}
+   holders="$holders $pid "
+   echo "holder=$(role "$pid")"
+   break
+  done
+ done
+done
+[ -n "$holders" ] || echo holder=not_seen
+found=no
+for f in /proc/asound/card*/pcm*c/sub*/status; do
+ [ -r "$f" ] || continue
+ found=yes
+ tid=$(awk '$1=="owner_pid" && $3 ~ /^[0-9]+$/ {print $3;exit}' "$f")
+ leader=
+ case "$tid" in
+  ''|*[!0-9]*) ;;
+  *) leader=$(awk '$1=="Tgid:" && $2 ~ /^[0-9]+$/ {print $2;exit}' "/proc/$tid/status" 2>/dev/null);;
+ esac
+ if [ -z "$leader" ]; then
+  if grep -q '^closed' "$f"; then echo capture=closed; else echo capture=unknown; fi
+  continue
+ fi
+ kind=thread
+ [ "$tid" != "$leader" ] || kind=leader
+ match=not_seen
+ case "$holders" in *" $leader "*) match=held;; esac
+ echo "capture=$(role "$leader")/$kind/$match"
+done
+[ "$found" = yes ] || echo capture=unknown
+matter=no
+iot=no
+for f in /proc/[0-9]*/task/[0-9]*/comm; do
+ [ -r "$f" ] || continue
+ IFS= read -r name < "$f" || continue
+ case "$name" in
+  *[Mm][Aa][Tt][Tt][Ee][Rr]*|*CHIPStack*|*CHIPEvent*) key=matter; matter=yes;;
+  *[Ii][Oo][Tt]*|*SmartHome*|*Smarthome*) key=iot; iot=yes;;
+  *) continue;;
+ esac
+ pid=${f%/task/*}; pid=${pid##*/}
+ same=not_seen
+ case "$holders" in *" $pid "*) same=held;; esac
+ echo "$key=$(role "$pid")/$same"
+done
+[ "$matter" = yes ] || echo matter=not_seen
+[ "$iot" = yes ] || echo iot=not_seen
+'''
+
+ROLE = r'(?:maind|launcher|begemot|audio|quasar|other|unknown)'
+OWNER_LINE = re.compile(
+    rf'holder=(?:{ROLE}|not_seen)|capture=(?:closed|unknown|{ROLE}/(?:thread|leader)/(?:held|not_seen))|'
+    rf'(?:iot|matter)=(?:not_seen|{ROLE}/(?:held|not_seen))'
+)
+
+
+def connection(home, owner=False):
     key = home/'alice-mini2-phone'
     old = home/'jacob-r4diag/r4diag-phone.sh'
     if not key.is_file() or key.is_symlink():
@@ -67,23 +153,28 @@ def connection(home):
     if not ip.is_private or ip.is_loopback or ip.is_unspecified or ip.is_link_local:
         raise ValueError
     return ['ssh','-T','-oBatchMode=yes','-oStrictHostKeyChecking=yes','-oIdentitiesOnly=yes',
-            '-oConnectTimeout=8','-i',str(key),'-p','2222','root@'+str(ip),'sh -c '+shlex.quote(PROBE)]
+            '-oConnectTimeout=8','-i',str(key),'-p','2222','root@'+str(ip),'sh -c '+shlex.quote(OWNER if owner else PROBE)]
 
 
-def clean(raw):
+def clean(raw, owner=False):
     lines = raw.decode('ascii').splitlines()
     required = {'maind','quasar_launcher2','begemot','q_matter','q_zigbee','q_iot','task_matter','lock','pcm_c','pcm_p'}
-    if not all(LINE.fullmatch(line) for line in lines) or {line.split('=')[0] for line in lines}!=required:
+    if owner:
+        required = {'capture','holder','iot','matter'}
+    pattern = OWNER_LINE if owner else LINE
+    if not all(pattern.fullmatch(line) for line in lines) or {line.split('=')[0] for line in lines}!=required:
         raise ValueError
     return '\n'.join(sorted(set(lines)))
 
 
 def main():
     try:
-        result = subprocess.run(connection(Path.home()),stdin=subprocess.DEVNULL,
+        owner = sys.argv[1:] == ['--owner']
+        result = subprocess.run(connection(Path.home(), owner),stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=25,check=True)
-        print('AUDIO_ROLES · только чтение')
-        print(clean(result.stdout))
+        report = clean(result.stdout, owner)
+        print('AUDIO_OWNER' if owner else 'AUDIO_ROLES', '· только чтение')
+        print(report)
         print('Службы не останавливались. Записи звука и команд света не было.')
     except (OSError, ValueError, EOFError, subprocess.SubprocessError):
         sys.exit('Не удалось проверить роли звука. Службы и настройки не менялись.')
