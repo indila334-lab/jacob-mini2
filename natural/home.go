@@ -18,9 +18,10 @@ const (
 
 type lightRef struct{ ID, Type string }
 type homeConfig struct {
-	Token  string
-	Lights map[string][]lightRef
-	Words  map[string]string
+	DirectLights bool `json:"direct_lights"`
+	Token        string
+	Lights       map[string][]lightRef
+	Words        map[string]string
 }
 
 // Bind only the explicitly selected devices. Group members are fixed at setup:
@@ -292,6 +293,13 @@ func lightSubject(names []string, on bool) string {
 }
 
 func (h *homeAPI) control(ctx context.Context, text string, notice func(string)) string {
+	if h != nil {
+		q := strings.TrimSuffix(lightUtterance(text), "?")
+		switch q {
+		case "а подсветку видишь первую, вторую", "видишь обе подсветки", "проверь обе подсветки", "проверь подсветки", "какие подсветки включены", "какие подсветки включены сейчас":
+			return h.stripStatus(ctx, notice)
+		}
+	}
 	names, on := lightRequest(text)
 	if len(names) == 0 && h != nil {
 		verb, target, _ := strings.Cut(switchRequest(text), " ")
@@ -299,7 +307,7 @@ func (h *homeAPI) control(ctx context.Context, text string, notice func(string))
 		case "я прошу выключить", "я прошу включить", "включи", "выключи":
 			notice("LIGHT_CLARIFY")
 			return "Какой именно свет? Назови действие и свет вместе. Ничего не переключено."
-		case "теперь вторую", "теперь вторую подсветку", "теперь займись второй", "теперь первую", "теперь первую подсветку", "теперь займись первой":
+		case "и первую подсветку", "и вторую подсветку", "первую подсветку", "вторую подсветку", "теперь вторую", "теперь вторую подсветку", "теперь займись второй", "теперь первую", "теперь первую подсветку", "теперь займись первой":
 			notice("LIGHT_CLARIFY")
 			return "Уточни, включить или выключить эту подсветку? Назови действие и подсветку вместе. Ничего не переключено."
 		}
@@ -473,4 +481,33 @@ func conflictsWithStrip(receipt, sentence string) bool {
 	}
 	return strings.HasPrefix(receipt, "Включил ") && saysOff.MatchString(line) ||
 		strings.HasPrefix(receipt, "Выключил ") && saysOn.MatchString(line)
+}
+
+// Read only the two previously bound strips on explicit request. Do not
+// infer reachability from a cached state or expose the household inventory.
+func (h *homeAPI) stripStatus(ctx context.Context, notice func(string)) string {
+	notice("LIGHT_READ_ONLY")
+	c, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	var parts []string
+	for i, role := range []string{"backlight", "backlight2"} {
+		label := []string{"Первая подсветка", "Вторая подсветка"}[i]
+		refs := h.cfg.Lights[role]
+		if len(refs) != 1 {
+			parts = append(parts, label+" не настроена.")
+			continue
+		}
+		on, fail := h.state(c, refs[0], nil)
+		if fail != "" {
+			parts = append(parts, label+" — нет данных.")
+			if fail == "AUTH" || fail == "BLOCKED" || fail == "RATE_LIMIT" {
+				break
+			}
+		} else if on {
+			parts = append(parts, label+" включена.")
+		} else {
+			parts = append(parts, label+" выключена.")
+		}
+	}
+	return "По данным Яндекса. " + strings.Join(parts, " ")
 }

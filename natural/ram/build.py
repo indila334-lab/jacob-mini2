@@ -1,4 +1,4 @@
-"""Build Switch4 RAM using the pinned Switch3 capture, controller and recovery."""
+"""Build Switch5 RAM using the pinned Switch3 capture, controller and recovery."""
 import argparse
 import ast
 import base64
@@ -142,7 +142,7 @@ def build(out):
     with tempfile.TemporaryDirectory() as work:
         agent = build_agent(NATURAL, Path(work)/'agent')
     params = json.loads(source['params.json'])
-    params.update(profile='mini2-switch4-ram', derived_from=sha(original_files['DEVICE.sha256']),
+    params.update(profile='mini2-switch5-ram', derived_from=sha(original_files['DEVICE.sha256']),
                   service_activation='locked', storage='private phone kit and tmpfs trial only')
     files = {**scripts(source),'agent':agent, 'capture':capture,
              'params.json':(json.dumps(params,indent=2,ensure_ascii=False)+'\n').encode()}
@@ -164,7 +164,7 @@ def build(out):
         content['source/natural/'+path.name]=path.read_bytes()
     content['SHA256SUMS']=manifest(content)
     out.mkdir(parents=True,exist_ok=True)
-    target=out/'Jacob-Switch4-RAM.zip'
+    target=out/'Jacob-Switch5-RAM.zip'
     with zipfile.ZipFile(target,'w') as archive:
         for name,data in sorted(content.items()):
             entry=zipfile.ZipInfo(name)
@@ -174,7 +174,7 @@ def build(out):
         if z.testzip() is not None or any(z.read(k)!=data for k,data in content.items()):
             raise ValueError('mismatch')
     metadata['termux_zip_sha256']=sha(target.read_bytes())
-    (out/'switch4-ram-release.json').write_text(json.dumps(metadata,indent=2,sort_keys=True)+'\n')
+    (out/'switch5-ram-release.json').write_text(json.dumps(metadata,indent=2,sort_keys=True)+'\n')
     print(target.name,metadata['termux_zip_sha256'],sha(sums),metadata['payload_bytes'])
 
 

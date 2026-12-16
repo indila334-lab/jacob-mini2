@@ -266,15 +266,25 @@ func listen(ctx context.Context, src pcmReader, drained time.Time) ([]frame, seg
 }
 
 func finishCommand(text string) bool {
-	// Match a complete instruction. A courtesy word is optional, a name
-	// and the explicit finish verb are still required.
+	// Never infer an exit from a question or quoted fragment. The name
+	// variants are local to ending an active conversation, never to wake.
 	parts := strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) })
 	if len(parts) == 3 && parts[0] == "спасибо" {
 		parts = parts[1:]
 	} else if len(parts) == 3 && parts[2] == "спасибо" {
 		parts = parts[:2]
 	}
-	return len(parts) == 2 && parts[0] == "джейкоб" && parts[1] == "закончили"
+	if len(parts) != 2 || strings.Contains(text, "?") {
+		return false
+	}
+	if parts[1] == "разговор" && (parts[0] == "заверши" || parts[0] == "закончи") {
+		return true
+	}
+	switch parts[0] {
+	case "джейкоб", "джейков", "жейков", "жейкоб", "джекоб", "джеков", "чайков":
+		return parts[1] == "закончили"
+	}
+	return false
 }
 
 // Optional, non-blocking observation in the owner trial. No transcript retained.

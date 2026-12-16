@@ -31,6 +31,7 @@ SHM='/dev/shm'
 LIGHT_HELP['ALREADY']='Такое состояние указано в Яндексе. Изменение не подтверждено.'
 LIGHT_HELP['ACKNOWLEDGED']='Яндекс принял команду. Изменение света не подтверждено.'
 VOICE_PHASES['STRIP_REPLY_MISMATCH']='Озвучка расходится с результатом подсветки. Сверьтесь с LIGHT_SEEN.'
+VOICE_PHASES['LIGHT_READ_ONLY']='Только чтение показаний Яндекса. Команда переключения не отправлялась.'
 VOICE_PHASES['LIGHT_FAST']='Яндекс подтвердил переключение. Следующая команда после сигнала или зелёного кольца.'
 VOICE_PHASES['LIGHT_NEW_LINK']='Предыдущий отчёт ещё шёл. Для новой фразы открываю отдельное соединение.'
 VOICE_PHASES['LIGHT_CLARIFY']='Действия не было. Скажите «включи» или «выключи» и название света.'
@@ -129,7 +130,7 @@ def owner_file(quick_light=False):
         inventory={}
         print('HOME_NAMES=local  Список имён сейчас недоступен. Использую сохранённые привязки.')
     additions,conflicts=name_updates(lights,words,inventory)
-    owner['home']=dict(token=token,lights=lights,words=dict(words))
+    owner['home']=dict(token=token,lights=lights,words=dict(words),direct_lights=True)
     def encode():
         return json.dumps(owner,ensure_ascii=False,separators=(',',':')).encode()
     check(len(encode())<=8192,'home_size')
@@ -139,6 +140,7 @@ def owner_file(quick_light=False):
             del owner['home']['words'][key]
             conflicts+=1
     print('HOME_READY='+','.join(sorted(lights)))
+    print('DIRECT_LIGHTS  Для групп — один запрос к выбранным лампам. Выход — «Заверши разговор».')
     if conflicts:
         print('HOME_NAMES_SKIPPED='+str(conflicts)+'  Неоднозначные или лишние варианты пропущены.')
     for role,title in [('extra1','GROUP1'),('extra3','GROUP3'),('backlight','BACKLIGHT'),('backlight2','BACKLIGHT2')]:

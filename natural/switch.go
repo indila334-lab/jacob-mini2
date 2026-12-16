@@ -245,9 +245,20 @@ func (h *homeAPI) change(ctx context.Context, refs []lightRef, on bool, changed 
 		if fail := h.confirmGroup(ctx, group, refs); fail != "" {
 			return fail
 		}
-		r.route = "GROUP"
-		path = "/groups/" + group + "/actions"
-		body = map[string]any{"actions": action}
+		// Exactly one route for the whole request. Never retry an uncertain
+		// group write. Direct mode keeps the same membership check and asks
+		// each pinned lamp for the absolute state, including stale matches.
+		if h.cfg.DirectLights {
+			batch = nil
+			for _, ref := range refs {
+				batch = append(batch, map[string]any{"id": ref.ID, "actions": action})
+			}
+			body = map[string]any{"devices": batch}
+		} else {
+			r.route = "GROUP"
+			path = "/groups/" + group + "/actions"
+			body = map[string]any{"actions": action}
+		}
 		for _, ref := range refs {
 			need[ref.ID] = true
 		}
