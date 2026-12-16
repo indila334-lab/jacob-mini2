@@ -182,7 +182,7 @@ esac''')
         self.assertEqual((self.d/'guardian-result').read_text().strip(),'confirmed')
         self.assertFalse((self.d/'client.json').exists())
 
-    def test_reject_corrupt_or_muted_before_stop(self):
+    def test_reject_muted_before_stop(self):
         self.stage()
         (self.root/'gpio').write_text('0')
         with self.assertRaises(SystemExit):
@@ -200,3 +200,69 @@ esac''')
             self.a['manage'](self.ssh,self.run_id,'trial',b'{}')
         self.assertFalse((self.root/'calls').exists())
         self.assertFalse((self.d/'client.json').exists())
+
+
+class Release(unittest.TestCase):
+    def test_exact_published_player_capture_agent_and_scripts(self):
+        a=load()
+        info=json.loads((build.NATURAL/'switch3-ram-release.json').read_text())
+        self.assertEqual(build.sha(ZIP.read_bytes()),info['termux_zip_sha256'])
+        self.assertEqual(info['flash_kib'],0)
+        self.assertFalse(info['hardware_verified'])
+        entries,source,agent,capture,player=build.original()
+        self.assertEqual(a['PINS']['pcm-output-armhf'],player)
+        expected={'agent':agent,'capture':capture,**build.scripts(source)}
+        for name,body in expected.items():
+            self.assertEqual(a['PINS'][name],build.sha(body))
+        self.assertEqual(source['guardian.sh'],expected['guardian.sh'])
+        self.assertFalse(any(b'/etc/init.d' in v for v in expected.values() if v.startswith(b'#!/bin/sh')))
+        self.assertEqual(a['RELEASE'],info['release'])
+
+    def test_private_aliases_exact_only(self):
+        a=load()
+        light='devices.types.light.strip'
+        lights={'backlight':[dict(id='a',type=light)],'backlight2':[dict(id='b',type=light)]}
+        context={'devices':[dict(id='a',type=light,name='Лунная лента'),
+                            dict(id='b',type=light,name='Белый кот'),
+                            dict(id='c',type=light,name='Другой свет')]}
+        words={'тихая комната':'backlight','люстра':'extra1','коридор':'extra3'}
+        additions,_=a['name_updates'](lights,words,context)
+        self.assertEqual(additions['тихую комнату'],'backlight')
+        self.assertEqual(additions['лунную ленту'],'backlight')
+        self.assertEqual(additions['белого кота'],'backlight2')
+        self.assertEqual(additions['люстру'],'extra1')
+        self.assertEqual(additions['свет в коридоре'],'extra3')
+        self.assertNotIn('другой свет',additions)
+        self.assertNotIn('подсветку',additions)
+        self.assertNotIn('кот',additions)
+        context['devices'][0]['name']='Белый кот'
+        change,skipped=a['name_updates'](lights,words,context)
+        self.assertGreater(skipped,0)
+        self.assertNotIn('белого кота',change)
+        self.assertNotIn('белый кот',change)
+
+    def test_phone_only_inventory_and_observation_are_distinct(self):
+        from recovery.verify_ram_receipt import compare
+        a=load()
+        info=json.loads((build.NATURAL/'switch3-ram-release.json').read_text())
+        with zipfile.ZipFile(ZIP) as archive:
+            sums=archive.read('DEVICE.sha256')
+        for observation,confirmed in [(False,True),(True,True),(True,False)]:
+            stock=b'STOCK_RESTORE=confirmed\n' if confirmed else b'STOCK_RESTORE=unconfirmed\n'
+            kind='observation.json' if observation else 'outcome.json'
+            extra={kind:b'synthetic','verification':stock,'light-results.json':b'{}\n','SHA256SUMS':sums}
+            one=b''.join(line+b'\n' for line in sorted((sums+build.manifest(extra)).splitlines(),key=lambda x:x[66:]))
+            phone=one+build.manifest({'MANIFEST.sha256':one,'install.py':a['installer_source']()})
+            two=b''.join(line+b'\n' for line in sorted(phone.splitlines(),key=lambda x:x[66:]))
+            args=[build.sha(extra[kind]),build.sha(extra['light-results.json']),build.sha(one),build.sha(two),15]
+            matches=compare(*args,observation=observation,confirmed=confirmed)
+            self.assertEqual(matches['PHONE.sha256'],two)
+            self.assertEqual(build.sha(matches['SHA256SUMS']),info['release'])
+            if observation:
+                with self.assertRaises(ValueError):
+                    compare(*args)
+            for index in range(5):
+                tampered=list(args)
+                tampered[index]=14 if index==4 else '0'*64
+                with self.assertRaises(ValueError):
+                    compare(*tampered,observation=observation,confirmed=confirmed)
