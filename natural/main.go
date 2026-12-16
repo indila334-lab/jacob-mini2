@@ -62,7 +62,10 @@ type progress struct {
 
 // Timing and the keyword score are diagnostic only. No raw text, device
 // identifiers, audio or absolute loudness pass through this allowlist.
-var numericVoice = regexp.MustCompile(`^(INPUT_MS=[0-9]{1,12},[0-9]{1,12},[0-9]{1,12}|NAME_PEAK=-?[0-9]{1,4}\.[0-9]{2}|SWITCH_RESULT=(GROUP|DEVICES)(,[0-9]{1,4}){5},(OK|OFFLINE|FORBIDDEN|INVALID|DECLINED|MALFORMED|MISSING|UNEXPECTED))$`)
+const numberedGroup = `GROUP[1-9][0-9]{0,3}`
+
+var numericVoice = regexp.MustCompile(`^(INPUT_MS=[0-9]{1,12},[0-9]{1,12},[0-9]{1,12}|NAME_PEAK=-?[0-9]{1,4}\.[0-9]{2}|SWITCH_RESULT=(` + numberedGroup + `|LAMP|BACKLIGHT2?|OTHER|STRIPS|LAMP_AND_BACKLIGHT)_(ON|OFF),(GROUP|DEVICES)(,[0-9]{1,4}){5},(OK|OFFLINE|UNREACHABLE|BUSY|NOTFOUND|POWER|MIXED|FORBIDDEN|INVALID|DECLINED|MALFORMED|MISSING|UNEXPECTED))$`)
+var groupAction = regexp.MustCompile(`^` + numberedGroup + `_(ON|OFF)_(VERIFIED|ALREADY|PARTIAL|UNCONFIRMED|GROUP_CHANGED|UNBOUND|(ACTION_|CHECK_)?(OFFLINE|AUTH|RATE_LIMIT|FORMAT|UNKNOWN|MISMATCH|NOT_FOUND|NETWORK|UNAVAILABLE|API_ERROR|REJECTED|BLOCKED))$`)
 
 func (p *progress) notice(event string) {
 	p.mu.Lock()
@@ -84,6 +87,10 @@ func (p *progress) notice(event string) {
 	// Short allowlist in private tmpfs so quick transitions survive phone
 	// polling. Never include event bodies, account IDs, device names or audio.
 	voice := numericVoice.MatchString(event)
+	numbered := groupAction.MatchString(event)
+	if (strings.HasPrefix(event, "SWITCH_RESULT=") && !voice) || (strings.HasPrefix(event, "GROUP") && !numbered) {
+		return
+	}
 	switch event {
 	case "RING_ON", "CUE_TAIL_HELD", "WAIT_CANCELLED", "SESSION_CHANGED", "WAIT_NEW_QUESTION", "CONTEXT_LIMIT_EXPLICIT", "NEW_SESSION_REPLIED",
 		"NAME", "NAME_SHIFTED", "BUTTON", "CUE_NOTES", "CUE_LED", "CUE_TERMINAL", "REINVITE",
@@ -123,7 +130,12 @@ func (p *progress) notice(event string) {
 	if event == "WAIT_NEW_QUESTION" || event == "CONTEXT_LIMIT_EXPLICIT" || event == "NEW_SESSION_REPLIED" || event == "SESSION_CHANGED" {
 		_ = atomicFile(filepath.Join(p.dir, "session"), []byte(fmt.Sprintf("SESSION %d %s\n", p.serial, event)))
 	}
-	if strings.HasPrefix(event, "LAMP_") || strings.HasPrefix(event, "BACKLIGHT_") || strings.HasPrefix(event, "BACKLIGHT2_") || strings.HasPrefix(event, "OTHER_") || strings.HasPrefix(event, "VOLUME_") || strings.HasPrefix(event, "ALARM_") {
+	if numbered || strings.HasPrefix(event, "LAMP_") || strings.HasPrefix(event, "BACKLIGHT_") || strings.HasPrefix(event, "BACKLIGHT2_") || strings.HasPrefix(event, "OTHER_") || strings.HasPrefix(event, "VOLUME_") || strings.HasPrefix(event, "ALARM_") {
+		// The receipt keeps its original aggregate count. ALREADY and
+		// PARTIAL do not prove a transition, even with a complete readback.
+		if numbered && strings.HasSuffix(event, "_VERIFIED") {
+			p.extra++
+		}
 		switch event {
 		case "LAMP_ON_VERIFIED":
 			p.light[0] = true

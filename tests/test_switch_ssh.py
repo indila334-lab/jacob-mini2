@@ -18,6 +18,7 @@ import test_ready_fit as fit
 
 DROPBEAR = os.environ.get('JACOB_TEST_DROPBEAR')
 SWITCH2 = fit.HERE / 'termux' / 'Jacob-Switch2.zip'
+SWITCH3 = fit.HERE / 'termux' / 'Jacob-Switch3.zip'
 COMMAND_SHA = 'printf %s "$SSH_ORIGINAL_COMMAND" | sha256sum'
 
 
@@ -107,23 +108,36 @@ class SwitchSSH(unittest.TestCase):
         self.check_rejected(old)
 
     def test_switch2_actual_commands_and_stdin(self):
-        requests = fit.ssh_requests(SWITCH2, 0)
+        self.check_installer_commands(SWITCH2, 286720)
+
+    def test_switch3_actual_commands_and_stdin(self):
+        self.check_installer_commands(SWITCH3, 256000)
+
+    def check_installer_commands(self, release, expected):
+        requests = fit.ssh_requests(release, 0)
         self.assertEqual([len(cmd.encode()) for cmd, _ in requests], [4569,5589,2171,3215,517,763])
-        self.assertEqual(len(requests[1][1]), 286720)
+        self.assertEqual(len(requests[1][1]), expected)
         for index, (cmd, data) in enumerate(requests):
             with self.subTest(step=index):
                 self.check_transport(cmd, data)
-        longest, payload = fit.ssh_requests(SWITCH2, 1)[1]
+        longest, payload = fit.ssh_requests(release, 1)[1]
         self.assertEqual(len(longest.encode()), 5761)
         self.check_transport(longest, payload)
 
     @unittest.skipUnless(fit.QEMU, 'needs qemu-arm')
     def test_install_and_reuse_in_temporary_tree(self):
+        self.check_install(SWITCH2, 'SWITCH', 286720, 312)
+
+    @unittest.skipUnless(fit.QEMU, 'needs qemu-arm')
+    def test_switch3_install_and_reuse_in_temporary_tree(self):
+        self.check_install(SWITCH3, 'SWITCH3', 256000, 292)
+
+    def check_install(self, release, marker, payload, required):
         # Only the installer runs here, with paths redirected to the fixture,
         # a substitute player, a simulated df and the ARM helper under QEMU.
         device = fit.FitInstaller()
         self.addCleanup(device.doCleanups)
-        with patch.object(fit, 'ZIP', SWITCH2):
+        with patch.object(fit, 'ZIP', release):
             device.setUp()
         fit.fake_space(device.root, 500)
         calls = []
@@ -144,11 +158,11 @@ class SwitchSSH(unittest.TestCase):
         with patch.object(subprocess, 'run', install_over_ssh), redirect_stdout(io.StringIO()) as log:
             device.app['install'](device.ssh, device.files)
             device.app['install'](device.ssh, device.files)
-        self.assertEqual(calls, [0,286720,0])
-        self.assertIn('available_500_required_312', log.getvalue())
+        self.assertEqual(calls, [0,payload,0])
+        self.assertIn(f'available_500_required_{required}', log.getvalue())
         self.assertIn('NATURAL_COMPACT=', log.getvalue())
         self.assertIn('NATURAL_REUSE=', log.getvalue())
-        self.assertEqual(log.getvalue().count('SWITCH_BINARIES_VERIFIED=2'), 2)
+        self.assertEqual(log.getvalue().count(marker+'_BINARIES_VERIFIED=2'), 2)
         self.assertEqual(fit.before(device.old), device.checkpoint)
         for name in device.meta['shared_files']:
             self.assertTrue((device.v/name).samefile(device.old/name))

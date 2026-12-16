@@ -18,7 +18,7 @@ from natural.fit.build import HERE, build_agent, manifest, original, unpack, sha
 from natural.fit.delta import decode
 import test_natural_device as model
 
-ZIP = Path(os.environ.get('JACOB_FIT_ZIP', HERE/'termux/Jacob-Switch2.zip'))
+ZIP = Path(os.environ.get('JACOB_FIT_ZIP', HERE/'termux/Jacob-Switch3.zip'))
 QEMU = os.environ.get('JACOB_TEST_QEMU') or shutil.which('qemu-arm')
 
 
@@ -73,6 +73,18 @@ def ssh_requests(path, reference):
 
 
 class ReadyStorage(unittest.TestCase):
+    def test_numbered_build_keeps_switch2_device_helpers_and_voice_settings(self):
+        _,files,pins,_=load()
+        params=json.loads(files['params.json'])
+        if not params.get('numbered_light_results'):
+            self.skipTest('earlier release')
+        _,old,prior,_=load(HERE/'termux/Jacob-Switch2.zip')
+        self.assertEqual(pins.keys(),prior.keys())
+        self.assertEqual({name for name in pins if pins[name]!=prior[name]},
+                         {'params.json','agent.sha256','switch.diff.gz'})
+        self.assertIs(params.pop('numbered_light_results'),True)
+        self.assertEqual(params,json.loads(old['params.json']))
+
     def test_dropbear_exec_limit_all_paths(self):
         # A reference in versions has a longer path than one in saved.
         requests=ssh_requests(ZIP,1)
@@ -232,7 +244,9 @@ class FitInstaller(unittest.TestCase):
         with redirect_stdout(io.StringIO()) as log:
             a['install'](self.ssh,self.files)
         self.assertIn('available_2504_required_'+str(self.meta['required_kib_with_shared_files']),log.getvalue())
-        marker={'mini2-jacob-switch':'SWITCH','mini2-jacob-light':'LIGHT','mini2-jacob-pause':'PAUSE'}.get(json.loads(self.files['params.json'])['profile'],'READY')
+        params=json.loads(self.files['params.json'])
+        marker={'mini2-jacob-switch':'SWITCH3' if params.get('numbered_light_results') else 'SWITCH',
+                'mini2-jacob-light':'LIGHT','mini2-jacob-pause':'PAUSE'}.get(params['profile'],'READY')
         self.assertIn(marker+'_BINARIES_VERIFIED=2',log.getvalue())
         self.assertEqual(self.checkpoint,before(self.old))
         for name in self.meta['shared_files']:

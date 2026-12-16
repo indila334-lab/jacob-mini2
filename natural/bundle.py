@@ -66,6 +66,7 @@ def package(agent, capture, *, fixture=False, fit=None, pause=False):
             params.update(profile='mini2-jacob-switch',derived_from=prior['release'],
                           storage='JFI1 stream from immutable Pause-4 files',
                           polite_light_requests=True,optional_finish_courtesy=True,
+                          numbered_light_results=True,
                           wake_extra_offsets_ms=[20,40], wake_extra_min_logit_exclusive=4.0,
                           wake_extra_candidate_logit_exclusive=0, wake_extra_candidate_steps=3,
                           speech_activity=dict(model='Silero VAD 6.3 16k op15 q16',

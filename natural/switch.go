@@ -71,12 +71,12 @@ func (h *homeAPI) confirmGroup(ctx context.Context, id string, refs []lightRef) 
 }
 
 type switchReport struct {
-	route, reason                               string
+	subject, route, reason                      string
 	targets, requested, done, observed, unknown int
 }
 
 func (r switchReport) event() string {
-	return fmt.Sprintf("SWITCH_RESULT=%s,%d,%d,%d,%d,%d,%s", r.route, r.targets, r.requested, r.done, r.observed, r.unknown, r.reason)
+	return fmt.Sprintf("SWITCH_RESULT=%s,%s,%d,%d,%d,%d,%d,%s", r.subject, r.route, r.targets, r.requested, r.done, r.observed, r.unknown, r.reason)
 }
 
 func (r switchReport) describe() string {
@@ -87,8 +87,16 @@ func (r switchReport) describe() string {
 	switch r.reason {
 	case "FORBIDDEN":
 		detail += " Проверь доступ к управлению светом."
-	case "OFFLINE":
-		detail += " Часть устройств недоступна."
+	case "OFFLINE", "UNREACHABLE":
+		detail += " Яндекс сообщил о недоступности устройства."
+	case "BUSY":
+		detail += " Устройство занято."
+	case "NOTFOUND":
+		detail += " Яндекс не нашёл устройство."
+	case "POWER":
+		detail += " По данным Яндекса устройство выключено."
+	case "MIXED":
+		detail += " Устройства вернули разные ошибки."
 	case "DECLINED", "INVALID":
 		detail += " Устройство отклонило команду."
 	}
@@ -99,8 +107,16 @@ func (r switchReport) describe() string {
 // through the terminal or the local MCP tool.
 func ackReason(a actionResult) string {
 	switch a.ErrorCode {
-	case "DEVICE_UNREACHABLE", "DEVICE_OFFLINE", "DEVICE_NOT_FOUND", "DEVICE_OFF", "DEVICE_BUSY", "UNKNOWN_DEVICE":
+	case "DEVICE_OFFLINE":
 		return "OFFLINE"
+	case "DEVICE_UNREACHABLE":
+		return "UNREACHABLE"
+	case "DEVICE_NOT_FOUND", "UNKNOWN_DEVICE":
+		return "NOTFOUND"
+	case "DEVICE_OFF":
+		return "POWER"
+	case "DEVICE_BUSY":
+		return "BUSY"
 	case "ACTION_FORBIDDEN", "REMOTE_CONTROL_DISABLED", "ACCOUNT_LINKING_ERROR", "UNKNOWN_USER":
 		return "FORBIDDEN"
 	case "INVALID_ACTION", "INVALID_VALUE", "UNACCEPTABLE_CAPABILITY", "UNKNOWN_CAPABILITY", "NOT_SUPPORTED_IN_CURRENT_MODE":
@@ -112,26 +128,35 @@ func ackReason(a actionResult) string {
 	return "MALFORMED"
 }
 
+// An arbitrary last reply must not determine the reason for the whole group.
+func (r *switchReport) issue(reason string) {
+	if r.reason == "OK" {
+		r.reason = reason
+	} else if r.reason != reason {
+		r.reason = "MIXED"
+	}
+}
+
 func (r *switchReport) assess(devices []deviceReply, expected map[string]bool) {
 	r.reason = "OK"
 	seen := map[string]bool{}
 	for _, d := range devices {
 		if !expected[d.ID] || seen[d.ID] {
-			r.reason = "UNEXPECTED"
+			r.issue("UNEXPECTED")
 			continue
 		}
 		seen[d.ID] = true
 		if d.ActionResult.Status != "" && d.ActionResult.Status != "DONE" || d.ActionResult.ErrorCode != "" {
-			r.reason = ackReason(d.ActionResult)
+			r.issue(ackReason(d.ActionResult))
 			continue
 		}
 		var ack actionState
 		if len(d.Capabilities) != 1 || d.Capabilities[0].Type != onOff || json.Unmarshal(d.Capabilities[0].State, &ack) != nil || ack.Instance != "on" {
-			r.reason = "MALFORMED"
+			r.issue("MALFORMED")
 			continue
 		}
 		if ack.ActionResult.Status != "DONE" || ack.ActionResult.ErrorCode != "" {
-			r.reason = ackReason(ack.ActionResult)
+			r.issue(ackReason(ack.ActionResult))
 			continue
 		}
 		r.done++

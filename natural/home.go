@@ -245,6 +245,34 @@ func lightRequest(s string) (names []string, on bool) {
 	return names, verb == "включи"
 }
 
+// Use the same ordinal as the phone's read-only map. Never put the spoken
+// alias, room or a Yandex identifier in a diagnostic or an archived result.
+func lightRole(name string) string {
+	switch name {
+	case "lamp", "backlight", "backlight2":
+		return strings.ToUpper(name)
+	}
+	if n, ok := strings.CutPrefix(name, "extra"); ok && len(n) <= 4 && rolePattern.MatchString(name) {
+		return "GROUP" + n
+	}
+	return "OTHER"
+}
+
+func lightSubject(names []string, on bool) string {
+	role := lightRole(names[0])
+	if len(names) == 2 {
+		if names[0] == "backlight" {
+			role = "STRIPS"
+		} else {
+			role = "LAMP_AND_BACKLIGHT"
+		}
+	}
+	if on {
+		return role + "_ON"
+	}
+	return role + "_OFF"
+}
+
 func (h *homeAPI) control(ctx context.Context, text string, notice func(string)) string {
 	names, on := lightRequest(text)
 	if len(names) == 0 && h != nil {
@@ -291,7 +319,7 @@ func (h *homeAPI) control(ctx context.Context, text string, notice func(string))
 	var refs []lightRef
 	changed := map[string]bool{}
 	failure := ""
-	var report switchReport
+	report := switchReport{subject: lightSubject(names, on)}
 	for _, name := range names {
 		if h == nil || len(h.cfg.Lights[name]) == 0 {
 			failure = "UNBOUND"
@@ -317,10 +345,9 @@ func (h *homeAPI) control(ctx context.Context, text string, notice func(string))
 		}
 		label := "Лампа"
 		if strings.HasPrefix(name, "extra") {
-			name = "other"
 			label = "Выбранный свет"
 		}
-		notice(strings.ToUpper(name) + cmd + code)
+		notice(lightRole(name) + cmd + code)
 		if name == "backlight" {
 			label = "Подсветка"
 			if h != nil && len(h.cfg.Lights["backlight2"]) != 0 {

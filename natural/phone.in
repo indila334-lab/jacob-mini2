@@ -300,7 +300,9 @@ sync
 """, stream(upload))
         print(response,flush=True)
     if fit:
-        kind={'mini2-jacob-switch':'SWITCH','mini2-jacob-pause':'PAUSE','mini2-jacob-light':'LIGHT'}.get(json.loads(files['params.json'])['profile'],'READY')
+        params=json.loads(files['params.json'])
+        kind={'mini2-jacob-switch':'SWITCH3' if params.get('numbered_light_results') else 'SWITCH',
+              'mini2-jacob-pause':'PAUSE','mini2-jacob-light':'LIGHT'}.get(params['profile'],'READY')
         print(kind+'_BINARIES_VERIFIED=2  Обе программы совпали по SHA-256.',flush=True)
     print('NATURAL_' + state + '=' + RELEASE, flush=True)
 
@@ -422,7 +424,12 @@ VOICE_PHASES = {
 
 SWITCH_HELP = {
     'OK':'Все ответы на команду получены.',
-    'OFFLINE':'Яндекс сообщил о недоступном или занятом устройстве.',
+    'OFFLINE':'По данным Яндекса устройство вне сети.',
+    'UNREACHABLE':'Яндекс не смог связаться с устройством.',
+    'BUSY':'Устройство занято.',
+    'NOTFOUND':'Яндекс не нашёл устройство.',
+    'POWER':'По данным Яндекса устройство выключено.',
+    'MIXED':'Устройства вернули разные ошибки.',
     'FORBIDDEN':'Управление отклонено. Проверьте права на устройство.',
     'INVALID':'Устройство не приняло этот способ управления.',
     'DECLINED':'Устройство вернуло ошибку.',
@@ -431,16 +438,43 @@ SWITCH_HELP = {
     'UNEXPECTED':'Набор подтверждений не совпал с запросом.'
 }
 
+LIGHT_ROLE = r'(?:LAMP|BACKLIGHT2?|GROUP[1-9][0-9]{0,3}|OTHER)'
+SWITCH_LINE = re.compile(
+    r'VOICE ([0-9]+) SWITCH_RESULT=(?:((?:'+LIGHT_ROLE+r'|STRIPS|LAMP_AND_BACKLIGHT)_(?:ON|OFF)),)?'
+    r'(GROUP|DEVICES),([0-9]{1,4}),([0-9]{1,4}),([0-9]{1,4}),([0-9]{1,4}),([0-9]{1,4}),([A-Z]+)')
 
-def report_voice(lines,last_voice):
+
+def light_title(subject):
+    role,direction=subject.rsplit('_',1)
+    if role.startswith('GROUP'):
+        name='Группа '+role[5:]
+    else:
+        name={'LAMP':'Лампа','BACKLIGHT':'Подсветка 1','BACKLIGHT2':'Подсветка 2',
+              'STRIPS':'Обе подсветки','LAMP_AND_BACKLIGHT':'Лампа и подсветка','OTHER':'Выбранный свет'}[role]
+    return name+(' · включить' if direction=='ON' else ' · выключить')
+
+
+def report_voice(lines,last_voice,observations=None):
     for line in lines:
-        light=re.fullmatch(r'VOICE ([0-9]+) SWITCH_RESULT=(GROUP|DEVICES),([0-9]{1,4}),([0-9]{1,4}),([0-9]{1,4}),([0-9]{1,4}),([0-9]{1,4}),([A-Z]+)',line)
-        if light and int(light[1])>last_voice and light[8] in SWITCH_HELP:
-            total,requested,done,observed,unknown=map(int,light.groups()[2:7])
+        light=SWITCH_LINE.fullmatch(line)
+        if light and int(light[1])>last_voice and light[9] in SWITCH_HELP:
+            subject,route,reason=light[2],light[3],light[9]
+            total,requested,done,observed,unknown=map(int,light.groups()[3:8])
             if not (0<requested<=total and done<=requested and observed+unknown<=total):
                 continue
+            if (route=='GROUP' and requested!=total) or (reason=='OK' and done!=requested):
+                continue
             last_voice=int(light[1])
-            print(f'SWITCH_RESULT {light[2]} {light[8]} · подтверждений {done}/{requested} · в нужном состоянии {observed}/{total} · нет данных {unknown}.',SWITCH_HELP[light[8]],flush=True)
+            if subject:
+                print(light_title(subject),flush=True)
+                if observations is not None and (reason!='OK' or observed!=total or unknown):
+                    note=f'{subject} {route} {reason} · подтверждений {done}/{requested} · состояние {observed}/{total} · без данных {unknown}'
+                    observations[note]=observations.get(note,0)+1
+            prefix=subject+' ' if subject else ''
+            detail=SWITCH_HELP[reason]
+            if not subject and reason=='OFFLINE':
+                detail='Ранняя версия объединяла несколько причин недоступности.'
+            print(f'SWITCH_RESULT {prefix}{route} {reason} · подтверждений {done}/{requested} · в нужном состоянии {observed}/{total} · нет данных {unknown}.',detail,flush=True)
             continue
         m=re.fullmatch(r'VOICE ([0-9]+) ([A-Z_]+|INPUT_MS=[0-9]{1,12},[0-9]{1,12},[0-9]{1,12}|NAME_PEAK=-?[0-9]{1,4}\.[0-9]{2})',line)
         if not m or int(m[1])<=last_voice:
@@ -479,7 +513,7 @@ LIGHT_HELP = {
 
 
 def light_help(label):
-    match=re.fullmatch(r'(LAMP|BACKLIGHT2?|OTHER)_(?:ON|OFF)_(ACTION_|CHECK_)?([A-Z_]+)',label)
+    match=re.fullmatch('('+LIGHT_ROLE+r')_(?:ON|OFF)_(ACTION_|CHECK_)?([A-Z_]+)',label)
     if not match:
         return ''
     role,stage,reason=match.groups()
@@ -505,13 +539,19 @@ def monitor(ssh,run,files):
     last_voice=0
     level=None
     last_action=0
+    # Live observation only. The original verified archive format stays intact.
+    seen_lights={}
     while True:
         lines=progress(ssh,run).splitlines()
         check(lines,'no_status')
+        if lines[0]!='ACTIVE' and seen_lights:
+            print('LIGHT_SEEN  Команды света, замеченные в Termux',flush=True)
+            for label,count in seen_lights.items():
+                print(label+(' ×'+str(count) if count>1 else ''),flush=True)
         if lines[0]=='SAVED':
             save_phone(files,run,lines)
             return
-        last_voice=report_voice(lines,last_voice)
+        last_voice=report_voice(lines,last_voice,seen_lights)
         if lines[0]!='ACTIVE':
             raise SystemExit('\n'.join(line for line in lines if not line.startswith('VOICE ')))
         if len(lines)>1:
@@ -550,11 +590,16 @@ def monitor(ssh,run,files):
                     if 0<=int(volume[2])<=100 and level!=volume[2]:
                         level=volume[2]
                         print('VOLUME_VERIFIED='+level+'%'+('  Максимум' if level=='100' else ''),flush=True)
-                action=re.fullmatch(r'ACTION ([0-9]+) ((?:(?:LAMP|BACKLIGHT2?|OTHER)_(?:ON|OFF)|VOLUME|ALARM)_[A-Z_]+)',item)
+                action=re.fullmatch(r'ACTION ([0-9]+) (('+LIGHT_ROLE+r'_(?:ON|OFF)|VOLUME|ALARM)_[A-Z_]+)',item)
                 if action and int(action[1])>last_action:
-                    last_action=int(action[1])
                     label=action[2]
-                    print(label+light_help(label),flush=True)
+                    help_text=light_help(label)
+                    if action[3] not in ('VOLUME','ALARM'):
+                        if not help_text:
+                            continue
+                        seen_lights[label]=seen_lights.get(label,0)+1
+                    last_action=int(action[1])
+                    print(label+help_text,flush=True)
             if lines[-1]!=last and re.fullmatch(r'(COMPLETED_[0-9]+|IDLE|FINISH_COMMAND|OFFLINE)',lines[-1]):
                 print(lines[-1],flush=True)
             last=lines[-1]

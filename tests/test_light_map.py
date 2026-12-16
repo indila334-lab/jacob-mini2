@@ -131,14 +131,24 @@ class LightMap(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which('go'), 'Go needed to cross-check the released agent')
     def test_same_fixture_through_published_switch2(self):
-        release = SCRIPT.with_name('Jacob-Switch2.zip')
-        self.assertEqual(hashlib.sha256(release.read_bytes()).hexdigest(),
-                         '1d21890c2d369cecef688c16e9867b0c6316bebce710c10e3ccf344806cee183')
+        self.check_fixture(SCRIPT.with_name('Jacob-Switch2.zip'),
+                           '1d21890c2d369cecef688c16e9867b0c6316bebce710c10e3ccf344806cee183',
+                           numbered=False)
+
+    @unittest.skipUnless(shutil.which('go'), 'Go needed to cross-check the released agent')
+    def test_same_fixture_through_published_switch3(self):
+        release = SCRIPT.with_name('Jacob-Switch3.zip')
+        meta = json.loads((release.parents[1]/'switch3-release.json').read_bytes())
+        self.check_fixture(release, meta['termux_zip_sha256'], numbered=True)
+
+    def check_fixture(self, release, expected_sha, numbered):
+        self.assertEqual(hashlib.sha256(release.read_bytes()).hexdigest(), expected_sha)
         with zipfile.ZipFile(release) as archive:
             for name in ('home.go','switch.go'):
                 (self.root/name).write_bytes(archive.read('source/natural/'+name))
         shutil.copyfile(Path(__file__).parent/'light_map/roles_test.go',self.root/'roles_test.go')
-        data = {'config':json.loads(self.path.read_bytes()),'responses':self.responses}
+        data = {'config':json.loads(self.path.read_bytes()),'responses':self.responses,
+                'numbered':numbered}
         (self.root/'fixture.json').write_text(json.dumps(data))
         env = dict(os.environ, GOWORK='off', GOPROXY='off', GOFLAGS='', CGO_ENABLED='0')
         subprocess.run(['go','test','-count=1','home.go','switch.go','roles_test.go'],

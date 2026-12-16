@@ -158,7 +158,7 @@ func TestSwitchGroupAndPartialReadback(t *testing.T) {
 		{"missing", "PARTIAL", "GROUP,2,2,1,2,0,MISSING"},
 		{"repeat", "PARTIAL", "GROUP,2,2,1,2,0,UNEXPECTED"},
 		{"incomplete", "PARTIAL", "GROUP,2,2,1,2,0,MALFORMED"},
-		{"error", "PARTIAL", "GROUP,2,2,1,1,0,OFFLINE"},
+		{"error", "PARTIAL", "GROUP,2,2,1,1,0,UNREACHABLE"},
 		{"devices-error", "PARTIAL", "DEVICES,2,2,1,1,0,FORBIDDEN"},
 		{"opaque", "PARTIAL", "GROUP,2,2,1,2,0,DECLINED"},
 	} {
@@ -176,14 +176,18 @@ func TestSwitchGroupAndPartialReadback(t *testing.T) {
 				text = "Можешь выключить свет у окна."
 			}
 			answer := h.control(t.Context(), text, func(v string) { tag = v })
-			if !strings.HasSuffix(tag, "_"+tc.tag) || strings.Contains(answer+tag+trace, "PRIVATE") {
+			prefix := "GROUP1_ON"
+			if tc.mode == "off" {
+				prefix = "GROUP1_OFF"
+			}
+			if tag != prefix+"_"+tc.tag || strings.Contains(answer+tag+trace, "PRIVATE") {
 				t.Fatal(tc.mode, tag, trace, answer)
 			}
 			if tc.trace == "" {
 				if trace != "" || s.posts != 0 || s.reads != 2 {
 					t.Fatal("unsafe request", s)
 				}
-			} else if trace != "SWITCH_RESULT="+tc.trace || s.posts != 1 || s.reads != 4 {
+			} else if trace != "SWITCH_RESULT="+prefix+","+tc.trace || s.posts != 1 || s.reads != 4 {
 				t.Fatal(trace, s)
 			}
 			if tc.tag == "PARTIAL" && !strings.Contains(answer, "нет подтверждения") {
@@ -196,14 +200,54 @@ func TestSwitchGroupAndPartialReadback(t *testing.T) {
 	}
 }
 
+func TestSwitchDistinctProviderFailures(t *testing.T) {
+	p := progress{dir: t.TempDir()}
+	for _, test := range []struct{ code, reason string }{
+		{"DEVICE_UNREACHABLE", "UNREACHABLE"}, {"DEVICE_OFFLINE", "OFFLINE"},
+		{"DEVICE_BUSY", "BUSY"}, {"DEVICE_NOT_FOUND", "NOTFOUND"},
+		{"UNKNOWN_DEVICE", "NOTFOUND"}, {"DEVICE_OFF", "POWER"},
+		{"REMOTE_CONTROL_DISABLED", "FORBIDDEN"}, {"PRIVATE", "DECLINED"},
+	} {
+		r := switchReport{subject: "GROUP3_ON", route: "GROUP", targets: 2, requested: 2}
+		err := actionResult{Status: "ERROR", ErrorCode: test.code}
+		replies := []deviceReply{{ID: "a", ActionResult: err}, {ID: "b", ActionResult: err}}
+		r.assess(replies, map[string]bool{"a": true, "b": true})
+		p.notice(r.event())
+		if r.reason != test.reason || r.done != 0 || !numericVoice.MatchString(r.event()) ||
+			strings.Contains(r.describe()+r.event(), "PRIVATE") {
+			t.Fatal(r)
+		}
+	}
+	first := deviceReply{ID: "a", ActionResult: actionResult{Status: "ERROR", ErrorCode: "DEVICE_BUSY"}}
+	second := deviceReply{ID: "b", ActionResult: actionResult{Status: "ERROR", ErrorCode: "DEVICE_OFFLINE"}}
+	for _, replies := range [][]deviceReply{{first, second}, {second, first}} {
+		r := switchReport{subject: "GROUP3_ON", route: "GROUP", targets: 2, requested: 2}
+		r.assess(replies, map[string]bool{"a": true, "b": true})
+		if r.reason != "MIXED" || r.done != 0 || !numericVoice.MatchString(r.event()) {
+			t.Fatal(r)
+		}
+	}
+	if len(p.voice) != 8 || p.extra != 0 {
+		t.Fatal(p.voice, p.extra)
+	}
+}
+
 func TestSwitchPrivateDiagnostics(t *testing.T) {
 	p := progress{dir: t.TempDir()}
-	p.notice("SWITCH_RESULT=GROUP,3,3,2,2,0,OFFLINE")
-	p.notice("SWITCH_RESULT=GROUP,3,3,2,2,0,PRIVATE")
+	p.notice("SWITCH_RESULT=GROUP2_ON,GROUP,3,3,2,2,0,OFFLINE")
+	p.notice("SWITCH_RESULT=GROUP2_ON,GROUP,3,3,2,2,0,PRIVATE")
 	p.notice("SWITCH_RESULT=devices/foo,3,3,2,2,0,OFFLINE")
-	p.notice("OTHER_ON_PARTIAL")
+	p.notice("GROUP2_ON_PARTIAL")
 	b, err := os.ReadFile(filepath.Join(p.dir, "voice"))
-	if err != nil || p.extra != 0 || string(b) != "VOICE 1 SWITCH_RESULT=GROUP,3,3,2,2,0,OFFLINE\n" {
+	if err != nil || p.extra != 0 || string(b) != "VOICE 1 SWITCH_RESULT=GROUP2_ON,GROUP,3,3,2,2,0,OFFLINE\n" {
+		t.Fatal(err, string(b), p.extra)
+	}
+	for _, s := range []string{"GROUP2_ON_PRIVATE", "GROUP0_ON_VERIFIED", "GROUP1_OFF_ALREADY", "GROUP1_ON_VERIFIED", "GROUP3_OFF_VERIFIED"} {
+		p.notice(s)
+	}
+	b, err = os.ReadFile(filepath.Join(p.dir, "actions"))
+	if err != nil || p.extra != 2 || strings.Contains(string(b), "PRIVATE") || strings.Contains(string(b), "GROUP0") ||
+		!strings.Contains(string(b), "GROUP1_ON_VERIFIED") || !strings.Contains(string(b), "GROUP3_OFF_VERIFIED") {
 		t.Fatal(err, string(b), p.extra)
 	}
 }

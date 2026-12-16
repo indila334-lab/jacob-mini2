@@ -201,6 +201,68 @@ class LocalOnly(unittest.TestCase):
         self.assertNotIn('VERIFIED',text)
         self.assertEqual(text.count('SWITCH_RESULT'),2)
 
+    def test_numbered_lights_keep_direction_failures_and_one_summary(self):
+        a = self.app
+        first = ('ACTIVE\n1 READY\nVOICE 2 SWITCH_RESULT=GROUP1_ON,GROUP,3,3,3,3,0,OK\n'
+                 'ACTION 3 GROUP1_ON_VERIFIED\n')
+        second = ('VOICE 4 SWITCH_RESULT=GROUP2_ON,GROUP,3,3,0,0,0,OFFLINE\n'
+                  'ACTION 5 GROUP2_ON_PARTIAL\nVOICE 6 SWITCH_RESULT=GROUP3_OFF,GROUP,2,2,2,2,0,OK\n'
+                  'ACTION 7 GROUP3_OFF_VERIFIED\nACTION 8 GROUP1_ON_VERIFIED\n'
+                  'ACTION 9 BACKLIGHT_OFF_ALREADY\nACTION 10 BACKLIGHT2_ON_CHECK_OFFLINE\n'
+                  'ACTION 11 GROUP2_OFF_PRIVATE\nVOICE 12 SWITCH_RESULT=private_ON,GROUP,3,3,3,3,0,OK\n'
+                  'VOICE 13 SWITCH_RESULT=GROUP0_ON,GROUP,3,3,3,3,0,OK\n'
+                  'VOICE 14 SWITCH_RESULT=GROUP3_ON,GROUP,2,1,1,2,0,OK\n'
+                  'VOICE 15 SWITCH_RESULT=STRIPS_OFF,DEVICES,2,1,1,2,0,OK\n'
+                  'ACTION 16 GROUP3_ON_ACTION_NETWORK\n')
+        polls=iter([first+'READY',first+second+'READY',first+second+'READY','SAVED\nfixture'])
+        a['progress']=lambda *_:next(polls)
+        saved=[]
+        a['save_phone']=lambda *args:saved.append(args)
+        with redirect_stdout(io.StringIO()) as out, patch('time.sleep',lambda *_:None):
+            a['monitor']([], '0'*24, {})
+        self.assertEqual(len(saved),1)
+        text=out.getvalue()
+        self.assertNotIn('private',text.lower())
+        self.assertNotIn('GROUP0',text)
+        self.assertNotIn('GROUP3_ON GROUP OK',text)
+        self.assertEqual(text.count('LIGHT_SEEN'),1)
+        before,summary=text.split('LIGHT_SEEN')
+        self.assertIn('Группа 1 · включить',before)
+        self.assertIn('Группа 3 · выключить',before)
+        self.assertIn('Обе подсветки · выключить',before)
+        self.assertEqual(before.count('SWITCH_RESULT GROUP2_ON GROUP OFFLINE'),1)
+        self.assertEqual(before.count('SWITCH_RESULT'),4)
+        for marker in ('GROUP1_ON_VERIFIED ×2','GROUP2_ON_PARTIAL','GROUP3_OFF_VERIFIED',
+                       'GROUP2_ON GROUP OFFLINE · подтверждений 0/3 · состояние 0/3 · без данных 0',
+                       'GROUP3_ON_ACTION_NETWORK','BACKLIGHT_OFF_ALREADY','BACKLIGHT2_ON_CHECK_OFFLINE'):
+            self.assertIn(marker,summary)
+        self.assertNotIn('GROUP2_ON_VERIFIED',text)
+        self.assertNotIn('GROUP3_ON_VERIFIED',text)
+
+    def test_distinct_switch3_failures_do_not_reinterpret_switch2(self):
+        codes=('OFFLINE','UNREACHABLE','BUSY','NOTFOUND','POWER','MIXED')
+        lines=['VOICE 1 SWITCH_RESULT=GROUP,3,3,0,0,0,OFFLINE']
+        lines += [f'VOICE {n} SWITCH_RESULT=GROUP2_ON,GROUP,3,3,0,0,0,{code}'
+                  for n,code in enumerate(codes,2)]
+        observed={}
+        with redirect_stdout(io.StringIO()) as out:
+            self.app['report_voice'](lines,0,observed)
+        text=out.getvalue()
+        self.assertIn('Ранняя версия',text)
+        self.assertEqual(text.count('вне сети'),1)
+        self.assertEqual(len(observed),len(codes))
+        for code in codes:
+            self.assertIn('GROUP2_ON GROUP '+code,text)
+        self.assertNotIn('VERIFIED',text)
+
+    def test_resume_from_archive_never_guesses_old_group_numbers(self):
+        a=self.app
+        a['progress']=lambda *_:'SAVED\nfixture'
+        a['save_phone']=lambda *_:None
+        with redirect_stdout(io.StringIO()) as out:
+            a['monitor']([], '0'*24, {})
+        self.assertEqual(out.getvalue(),'')
+
     def test_voice_player_read_only_without_old_trial(self):
         a=self.app
         saved=self.root/'jacob-working/natural'/('baseline-'+a['VOICE_RUN'])

@@ -139,7 +139,7 @@ def build(out):
     contents['licenses/zig.txt'] = (ziglib.parent/'LICENSE').read_bytes()
     contents['licenses/bsdiff4.txt'] = distribution('bsdiff4').read_text('LICENSE').encode()
     contents['SHA256SUMS'] = manifest(contents)
-    target = out/'Jacob-Switch2.zip'
+    target = out/'Jacob-Switch3.zip'
     with zipfile.ZipFile(target,'w') as archive:
         for name, body in sorted(contents.items()):
             entry = zipfile.ZipInfo(name)

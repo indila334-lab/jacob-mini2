@@ -110,7 +110,7 @@ func TestAskWhichLightUnlessExplicitlyBound(t *testing.T) {
 	}
 	var got string
 	h.control(t.Context(), "Включи свет", func(s string) { got = s })
-	if requests != 1 || got != "OTHER_ON_BLOCKED" {
+	if requests != 1 || got != "GROUP1_ON_BLOCKED" {
 		t.Fatal("explicit choice ignored", got, requests)
 	}
 }

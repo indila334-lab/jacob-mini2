@@ -1,6 +1,6 @@
 package main
 
-// Run with the two unmodified light-control files inside Jacob-Switch2.zip.
+// Use the original light-control files from each Switch2 and Switch3 ZIP.
 // The phone and speaker tests share the same synthetic household. All API
 // responses, including writes, are handled in memory by this transport.
 import (
@@ -79,7 +79,7 @@ func (m *mapTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		ack := map[string]string{"status": "DONE"}
 		if m.reject {
-			ack = map[string]string{"status": "ERROR", "error_code": "DEVICE_UNREACHABLE"}
+			ack = map[string]string{"status": "ERROR", "error_code": "DEVICE_OFFLINE"}
 		}
 		var replies []any
 		for _, ref := range m.refs {
@@ -99,6 +99,7 @@ func TestPublishedSwitchCounts(t *testing.T) {
 	var f struct {
 		Config    homeConfig
 		Responses map[string]json.RawMessage
+		Numbered  bool
 	}
 	b, err := os.ReadFile("fixture.json")
 	if err != nil || json.Unmarshal(b, &f) != nil || !f.Config.valid() {
@@ -112,6 +113,9 @@ func TestPublishedSwitchCounts(t *testing.T) {
 		{"extra3", "свет в коридоре", "OTHER", 2}, {"backlight", "первую подсветку", "BACKLIGHT", 1},
 		{"backlight2", "вторую подсветку", "BACKLIGHT2", 1},
 	} {
+		if f.Numbered && tc.tag == "OTHER" {
+			tc.tag = "GROUP" + strings.TrimPrefix(tc.role, "extra")
+		}
 		for _, step := range []string{"ON", "OFF", "OFFLINE"} {
 			t.Run(tc.role+"_"+step, func(t *testing.T) {
 				refs := f.Config.Lights[tc.role]
@@ -138,7 +142,14 @@ func TestPublishedSwitchCounts(t *testing.T) {
 					ok, reason, tag = 0, "OFFLINE", tc.tag+"_ON_PARTIAL"
 				}
 				answer := h.control(t.Context(), command, func(v string) { actions = append(actions, v) })
-				want := fmt.Sprintf("SWITCH_RESULT=%s,%d,%d,%d,%d,0,%s", route, tc.size, tc.size, ok, ok, reason)
+				subject := ""
+				if f.Numbered {
+					subject = tc.tag + "_ON,"
+					if m.before {
+						subject = tc.tag + "_OFF,"
+					}
+				}
+				want := fmt.Sprintf("SWITCH_RESULT=%s%s,%d,%d,%d,%d,0,%s", subject, route, tc.size, tc.size, ok, ok, reason)
 				if strings.Join(traces, " ") != want || strings.Join(actions, " ") != tag ||
 					m.writes != 1 || len(m.reads) != tc.size || strings.Contains(answer, "private") {
 					t.Fatal(traces, actions, m.writes, len(m.reads))
