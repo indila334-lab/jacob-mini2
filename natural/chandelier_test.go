@@ -73,3 +73,39 @@ func TestChandelierLabels(t *testing.T) {
 		}
 	}
 }
+
+func TestChandelierNoTextReportsCause(t *testing.T) {
+	for _, tc := range []struct {
+		want   string
+		events []event
+		close  bool
+		reason string
+	}{
+		{"EMPTY_STT", []event{{Type: "stt", Text: " "}}, false, ""},
+		{"MISSING_STT", []event{{Type: "tts", State: "stop"}}, false, ""},
+		{"AUDIO_BEFORE_STT", []event{{audio: []byte{1}}, {Type: "stt", Text: "Включи люстру"}}, false, ""},
+		{"REPLY_TIMEOUT", nil, false, ""},
+		{"SOCKET_CLOSED", nil, true, ""},
+		{"SERVER_ERROR", nil, true, "SERVER_ERROR"},
+	} {
+		t.Run(tc.want, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				w := &interruptedReply{&taggedLink{mockWire: &mockWire{events: make(chan event, 6)}, peer: "fixture", ending: tc.reason}, tc.events, tc.close}
+				released := false
+				var events []string
+				calls := 0
+				e := engine{chandelier: true, allowed: func() bool { return true },
+					notice:  func(s string) { events = append(events, s) },
+					connect: func(context.Context) (link, error) { calls++; return w, nil },
+					question: func(context.Context, cueMode) (capture, error) {
+						return &simulatedMic{frames: 3, released: &released}, nil
+					}}
+				n, err := e.conversation(t.Context())
+				log := strings.Join(events, " ")
+				if err == nil || n != 0 || !released || calls != 1 || w.stops != 1 || strings.Contains(log, "REQUEST_") || strings.Count(log, tc.want) != 1 {
+					t.Fatal(n, err, log)
+				}
+			})
+		})
+	}
+}

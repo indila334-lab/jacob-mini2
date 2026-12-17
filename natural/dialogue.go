@@ -11,6 +11,7 @@ import (
 var (
 	errCenter       = errors.New("center button pressed")
 	errNoSpeech     = errors.New("empty recognition")
+	errEarlyAudio   = errors.New("audio arrived before chandelier request text")
 	errNoTranscript = errors.New("no transcription before end of reply")
 	errNoAnswer     = errors.New("no audio in reply")
 	errLocal        = errors.New("command handled locally")
@@ -309,7 +310,7 @@ func (e *engine) reply(ctx context.Context) (time.Time, error) {
 			}
 			if ev.audio != nil {
 				if e.chandelier {
-					return zero, errNoTranscript
+					return zero, errEarlyAudio
 				}
 				if !speaking {
 					return zero, e.cloudFailure("AUDIO_OUT_OF_ORDER")
@@ -489,7 +490,24 @@ func (e *engine) conversation(ctx context.Context) (int, error) {
 			if err == errHandoff && ctx.Err() == nil && e.allowed() {
 				return 1, nil
 			}
-			if err == nil || err == errHandoff {
+			// This mode exits before normal conversation recovery. Preserve
+			// the failure category, but never start a second capture or send.
+			switch err {
+			case errCloud:
+				if e.failure != "" {
+					e.notice(e.failure)
+				} else {
+					e.disconnected("SOCKET_CLOSED")
+				}
+			case errNoSpeech:
+				e.notice("EMPTY_STT")
+			case errNoTranscript:
+				e.notice("MISSING_STT")
+			case errEarlyAudio:
+				e.notice("AUDIO_BEFORE_STT")
+			case errCenter:
+				e.notice("WAIT_CANCELLED")
+			case nil, errHandoff:
 				return 0, errNoTranscript
 			}
 			return 0, err

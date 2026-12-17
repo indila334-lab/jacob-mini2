@@ -1,5 +1,8 @@
 # Only fixed classifications from the first STT are displayed. No transcript.
 VOICE_PHASES.update({
+    'EMPTY_STT':'XiaoZhi вернул пустой текст. Команды свету нет.',
+    'MISSING_STT':'Ответ закончился без текста просьбы. Команды свету нет.',
+    'AUDIO_BEFORE_STT':'Звук ответа пришёл раньше текста просьбы. Команды свету нет.',
     'HEARD_ON':'Распознана просьба включить люстру. Отправки ещё не было.',
     'HEARD_OFF':'Распознана просьба выключить люстру. Отправки ещё не было.',
     'HEARD_QUESTION':'В тексте знак вопроса. Отмена.',
