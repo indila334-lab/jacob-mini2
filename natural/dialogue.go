@@ -353,7 +353,10 @@ func (e *engine) reply(ctx context.Context) (time.Time, error) {
 					if ctx.Err() != nil {
 						return zero, ctx.Err()
 					}
-					e.notice(chandelierIntent(ev.Text))
+					intent, hint := chandelierIntent(ev.Text)
+					e.notice("RECOGNIZED")
+					e.notice(hint)
+					e.notice(intent)
 					return zero, errHandoff
 				}
 				if e.checkFirst {

@@ -26,7 +26,7 @@ func (e *engine) awaitName(ctx context.Context) error {
 	if d == nil {
 		return errCapture
 	}
-	return e.localOnly(ctx, d, button.pressed, button != noButton)
+	return e.localOnly(ctx, newReadySpotter(d), button.pressed, button != noButton)
 }
 
 // A dedicated source with no link or credential interface. Even the last frame
@@ -98,4 +98,41 @@ func (e *engine) localOnly(ctx context.Context, d spotter, pressed func() bool, 
 			since = time.Now()
 		}
 	}
+}
+
+// The original detector needs 48 spectral steps plus a second score.
+// For the first 17 packets only, also compare against a quiet left context.
+// Keep independent windows so no padded score affects a later decision.
+type readySpotter struct {
+	normal, initial *keyword
+	packets         int
+}
+
+func newReadySpotter(normal *keyword) *readySpotter {
+	initial := newKeyword()
+	var silence frame
+	for i := 0; i < 16; i++ {
+		initial.push(&silence)
+	}
+	return &readySpotter{normal: normal, initial: initial}
+}
+
+func (d *readySpotter) push(f *frame) wakeScore {
+	regular := d.normal.push(f)
+	if d.initial == nil {
+		return regular
+	}
+	first := d.initial.push(f)
+	d.packets++
+	if d.packets == 17 {
+		d.initial = nil
+	}
+	// Stricter only for partial windows. Synthetic calibration in TestNameAtReady.
+	if first.primary > 6.5 {
+		regular.primary = max(regular.primary, first.primary)
+	}
+	if first.shifted > 7.5 {
+		regular.shifted = max(regular.shifted, first.shifted)
+	}
+	return regular
 }

@@ -42,3 +42,34 @@ func TestChandelierOneShot(t *testing.T) {
 		})
 	}
 }
+
+func TestChandelierLabels(t *testing.T) {
+	for s, want := range map[string]string{
+		"Джейкоб, включи люстру.": "HEARD_ON", "Пейков, выключи люстру!": "HEARD_OFF",
+		"Мейков включи люстру": "HEARD_ON", "Пожалуйста, погаси люстру": "HEARD_OFF",
+		"Включи, пожалуйста, люстру.": "HEARD_ON", "Выключи люстру, пожалуйста!": "HEARD_OFF",
+		"Не включи люстру": "HEARD_STOP", "Включи люстру?": "HEARD_QUESTION",
+		"Включи люстру и выключи люстру": "HEARD_EXTRA", "Я сказала включи люстру": "HEARD_EXTRA",
+		"Включи люстру потом": "HEARD_EXTRA", "Люстру": "HEARD_LAMP", "включи": "HEARD_VERB",
+		"Личное сообщение": "HEARD_OTHER", "ключи люстру": "HEARD_LAMP",
+		"Выключи люстру. Нет, включи": "HEARD_STOP", "Выключу люстру": "HEARD_LAMP",
+	} {
+		got, hint := chandelierIntent(s)
+		expected := "REQUEST_CANCEL"
+		if want == "HEARD_ON" {
+			expected = "REQUEST_ON"
+		}
+		if want == "HEARD_OFF" {
+			expected = "REQUEST_OFF"
+		}
+		if got != expected || hint != want {
+			t.Errorf("%q %v %v", s, got, hint)
+		}
+		p := progress{dir: t.TempDir()}
+		p.notice(hint)
+		b, err := os.ReadFile(filepath.Join(p.dir, "voice"))
+		if err != nil || string(b) != "VOICE 1 "+want+"\n" {
+			t.Fatal("unapproved event", string(b), err)
+		}
+	}
+}
