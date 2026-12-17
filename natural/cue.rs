@@ -26,7 +26,8 @@ fn invitation(first: bool) -> Vec<i16> {
     for j in 0..count {
         let t = j as f64 / RATE as f64;
         let x = if first {
-            bell(t, 0.145, 523.2511, 1820.) + bell(t - 0.098, 0.16, 783.9909, 2020.)
+            // +9.54 dB for the initial two notes only, before PCM rounding.
+            3. * (bell(t, 0.145, 523.2511, 1820.) + bell(t - 0.098, 0.16, 783.9909, 2020.))
         } else {
             bell(t, 0.15, 783.9909, 1850.)
         };
@@ -194,7 +195,7 @@ mod tests {
     }
     #[test]
     fn bounded_fixed_notes() {
-        for (first, ms, peak) in [(true, 265, 2163), (false, 158, 1712)] {
+        for (first, ms, peak) in [(true, 265, 6490), (false, 158, 1712)] {
             let v = super::invitation(first);
             assert_eq!(v.len(), ms * 96);
             assert_eq!((v[0], v[v.len() - 1]), (0, 0));

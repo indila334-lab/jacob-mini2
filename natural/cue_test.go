@@ -24,7 +24,7 @@ func TestInvitation(t *testing.T) {
 			}
 			maxSample = max(maxSample, x, -x)
 		}
-		if maxSample < 1000 || maxSample > 3000 {
+		if maxSample != [2]int{6490, 1712}[i] {
 			t.Fatal("gain", maxSample)
 		}
 		t.Logf("duration=%dms peak=%d", duration, maxSample)

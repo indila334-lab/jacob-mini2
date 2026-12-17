@@ -171,9 +171,13 @@ def build(out):
         content['source/natural/ram/'+name]=(HERE/name).read_bytes()
     for path in NATURAL.glob('*.go'):
         content['source/natural/'+path.name]=path.read_bytes()
+    publish(out, 'Switch6', content, metadata)
+
+
+def publish(out, version, content, metadata):
     content['SHA256SUMS']=manifest(content)
     out.mkdir(parents=True,exist_ok=True)
-    target=out/'Jacob-Switch6-RAM.zip'
+    target=out/f'Jacob-{version}-RAM.zip'
     with zipfile.ZipFile(target,'w') as archive:
         for name,data in sorted(content.items()):
             entry=zipfile.ZipInfo(name)
@@ -183,8 +187,8 @@ def build(out):
         if z.testzip() is not None or any(z.read(k)!=data for k,data in content.items()):
             raise ValueError('mismatch')
     metadata['termux_zip_sha256']=sha(target.read_bytes())
-    (out/'switch6-ram-release.json').write_text(json.dumps(metadata,indent=2,sort_keys=True)+'\n')
-    print(target.name,metadata['termux_zip_sha256'],sha(sums),metadata['payload_bytes'])
+    (out/f'{version.lower()}-ram-release.json').write_text(json.dumps(metadata,indent=2,sort_keys=True)+'\n')
+    print(target.name,metadata['termux_zip_sha256'],metadata['release'],metadata['payload_bytes'])
 
 
 if __name__=='__main__':

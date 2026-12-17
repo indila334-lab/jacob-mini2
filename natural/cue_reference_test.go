@@ -29,7 +29,7 @@ func invitation(first bool) []byte {
 		}
 		v := bell(0, .15, 783.9909, 1850)
 		if first {
-			v = bell(0, .145, 523.2511, 1820) + bell(.098, .16, 783.9909, 2020)
+			v = 3 * (bell(0, .145, 523.2511, 1820) + bell(.098, .16, 783.9909, 2020))
 		}
 		sample := uint16(int16(math.Round(v)))
 		binary.LittleEndian.PutUint16(result[4*i:], sample)

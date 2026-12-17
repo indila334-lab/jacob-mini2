@@ -1,0 +1,16 @@
+def cue_main():
+    args = sys.argv[1:]
+    if len(args) == 2 and args[0] in ('--resume', '--rollback'):
+        return main()
+    if args != ['--trial']:
+        sys.exit('Укажите --trial для пробы с люстрой или --resume ID для чтения результата.')
+    import handoff
+    import wait_phone
+    print('Две ноты после имени усилены. Громкость речи и Алисы прежняя.', flush=True)
+    sys.argv.append('--chandelier')
+    wait_phone.trial(main, handoff)
+
+
+if __name__=='__main__':
+    try:
+        cue_main()
