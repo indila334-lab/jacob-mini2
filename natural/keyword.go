@@ -57,8 +57,13 @@ func (a *alignment) observe(phase int, score float32) float32 {
 	return pair
 }
 
-func newKeyword() *keyword {
-	if len(keywordData) != modelFloats*4 {
+//go:embed wake/house3.f32
+var houseKeywordData []byte
+
+func newKeyword() *keyword      { return keywordFrom(keywordData) }
+func newHouseKeyword() *keyword { return keywordFrom(houseKeywordData) }
+func keywordFrom(data []byte) *keyword {
+	if len(data) != modelFloats*4 {
 		return nil
 	}
 	d := &keyword{}
@@ -66,7 +71,7 @@ func newKeyword() *keyword {
 		d.last[i] = -1000
 	}
 	for i := range d.weights {
-		d.weights[i] = math.Float32frombits(binary.LittleEndian.Uint32(keywordData[4*i:]))
+		d.weights[i] = math.Float32frombits(binary.LittleEndian.Uint32(data[4*i:]))
 	}
 	for i := range d.window {
 		d.window[i] = .5 - .5*math.Cos(2*math.Pi*float64(i)/(spectrumSize-1))

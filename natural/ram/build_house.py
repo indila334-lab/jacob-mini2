@@ -1,4 +1,4 @@
-"""One shared-input lighting session. Never stage an exclusive capture or stock controller."""
+"""Shared-input conversation and lighting. Never stage an exclusive capture or stock controller."""
 import argparse
 import io
 import json
@@ -49,7 +49,7 @@ def build(out):
     info = dict(status='candidate', hardware_verified=False, release=sha(sums),
                 source_zip_sha256=SOLO, installer_sha256=sha(src.encode()), sha256=pins,
                 file_bytes=sizes, payload_bytes=sum(sizes.values()), flash_kib=0,
-                stock_service='required', audio='vqe_0', roles=5, devices=10, follow_seconds=30)
+                stock_service='required', audio='vqe_0', dialogue=True, wake_sha256=sha((NATURAL/'wake/house3.f32').read_bytes()), roles=5, devices=10, follow_seconds=30)
     items={'__main__.py':src.encode(),'DEVICE.sha256':sums,
            'release.json':(json.dumps(info,indent=2,sort_keys=True)+'\n').encode()}
     for k,data in old.items():
@@ -61,7 +61,9 @@ def build(out):
     for path in [*NATURAL.glob('*.go'), NATURAL/'go.mod', NATURAL/'go.sum',
                  *[HERE/n for n in ('build_house.py','house.sh','house.in','phone.in','bindings.py','build.py')]]:
         items['source/natural/'+str(path.relative_to(NATURAL))]=path.read_bytes()
-    publish(out,'House2',items,info)
+    for name in ('house3.f32','house_adapt.py','house_stress.py','train.py','synthesize.py','evaluate.py'):
+        items['source/natural/wake/'+name]=(NATURAL/'wake'/name).read_bytes()
+    publish(out,'House3',items,info)
 
 
 if __name__=='__main__':

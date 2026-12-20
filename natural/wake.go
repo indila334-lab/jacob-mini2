@@ -15,7 +15,15 @@ const shiftedLogit float32 = 4.0
 
 type wakeScore struct{ primary, shifted float32 }
 
-func (s wakeScore) matched() bool { return s.primary > wakeLogit || s.shifted > shiftedLogit }
+type wakeLimits struct{ primary, shifted float32 }
+
+var naturalLimits = wakeLimits{wakeLogit, shiftedLogit}
+
+// TG-006. Calibrated against the House 3 model only, see wake/README.md.
+var houseLimits = wakeLimits{4, 5}
+
+func (g wakeLimits) accepts(s wakeScore) bool { return s.primary > g.primary || s.shifted > g.shifted }
+func (s wakeScore) matched() bool             { return naturalLimits.accepts(s) }
 
 type spotter interface{ push(*frame) wakeScore }
 
@@ -31,7 +39,10 @@ func (e *engine) awaitName(ctx context.Context) error {
 
 // A dedicated source with no link or credential interface. Even the last frame
 // is discarded. The question uses a different child and different pipes.
-func (e *engine) localOnly(ctx context.Context, d spotter, pressed func() bool, button bool) (err error) {
+func (e *engine) localOnly(ctx context.Context, d spotter, pressed func() bool, button bool) error {
+	return e.localOnlyAt(ctx, d, pressed, button, naturalLimits)
+}
+func (e *engine) localOnlyAt(ctx context.Context, d spotter, pressed func() bool, button bool, limits wakeLimits) (err error) {
 	if !e.allowed() {
 		return errMuted
 	}
@@ -81,10 +92,13 @@ func (e *engine) localOnly(ctx context.Context, d spotter, pressed func() bool, 
 			return nil
 		}
 		value := d.push(&f)
+		if value.matched() && !limits.accepts(value) {
+			e.notice("WAKE_NEAR")
+		}
 		best = max(best, value.primary)
 		peak = max(peak, value.primary)
-		if value.matched() {
-			if value.primary <= wakeLogit {
+		if limits.accepts(value) {
+			if value.primary <= limits.primary {
 				e.notice("NAME_SHIFTED")
 			}
 			e.notice("NAME")
@@ -92,7 +106,7 @@ func (e *engine) localOnly(ctx context.Context, d spotter, pressed func() bool, 
 		}
 		if time.Since(since) > 3*time.Second {
 			if best > -1000 {
-				e.notice(fmt.Sprintf("BOUNDARY_TG006_BLOCKED peak=%.2f required_gt=%.2f", best, wakeLogit))
+				e.notice(fmt.Sprintf("BOUNDARY_TG006_BLOCKED peak=%.2f required_gt=%.2f", best, limits.primary))
 			}
 			best = -1000
 			since = time.Now()
@@ -110,6 +124,8 @@ type readySpotter struct {
 
 func newReadySpotter(normal *keyword) *readySpotter {
 	initial := newKeyword()
+	// The padded detector must share the same model, never its audio state.
+	initial.weights = normal.weights
 	var silence frame
 	for i := 0; i < 16; i++ {
 		initial.push(&silence)

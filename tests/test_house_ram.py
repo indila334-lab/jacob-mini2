@@ -137,6 +137,8 @@ class House(unittest.TestCase):
         record=json.loads((dest/"house.json").read_bytes())
         self.assertNotIn("fixture",str(record))
         if mode=="normal":
+            if "Answers" in record["result"]:
+                self.assertIn("Итог сеанса · голосовых ответов 2 · команд свету 1",out.getvalue())
             self.assertIn("переход 2/2",out.getvalue())
             self.assertIn("не проверено",out.getvalue())
             self.assertEqual(record["result"]["Turns"],1)
@@ -166,3 +168,8 @@ class House2(House):
         doc["Trigger"]="not allowed"
         with self.assertRaises(ValueError):
             a["checked_house"](json.dumps(doc),doc["Run"])
+
+
+class House3(House):
+    archive=ram.build.NATURAL/"termux/Jacob-House3-RAM.zip"
+    agent=House2.agent.replace(b'"Missed":0,',b'"Missed":0,"Answers":2,')

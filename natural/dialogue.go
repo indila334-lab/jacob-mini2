@@ -232,6 +232,12 @@ func (e *engine) input(ctx context.Context, last time.Time, cue cueMode) (err er
 }
 
 func (e *engine) reply(ctx context.Context) (time.Time, error) {
+	return e.replyForQuestion(ctx, "")
+}
+
+// House has already consumed and classified the first transcript. Continue
+// this exact stream. Later transcripts cannot replace it or trigger actions.
+func (e *engine) replyForQuestion(ctx context.Context, question string) (time.Time, error) {
 	var zero time.Time
 	var out player
 	defer func() {
@@ -240,7 +246,7 @@ func (e *engine) reply(ctx context.Context) (time.Time, error) {
 		}
 	}()
 	var decoder audioDecoder
-	var question, receipt string
+	var receipt string
 	var consulted, suppressed bool
 	var answer strings.Builder
 	var speaking, played, emptySTT bool

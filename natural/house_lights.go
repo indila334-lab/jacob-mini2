@@ -14,11 +14,11 @@ var houseCounts = map[string]int{"extra3": 2, "extra1": 3, "extra2": 3, "backlig
 
 func houseAlias(s string) string {
 	switch s {
-	case "коридор", "в коридоре", "свет в коридоре", "коридор свет", "свет коридора":
+	case "коридор", "в коридоре", "свет в коридоре", "коридор свет", "свет коридора", "в коридоре свет":
 		return "extra3"
-	case "люстра", "люстру", "свет люстры", "свет на люстре":
+	case "люстра", "люстру", "свет люстры", "свет на люстре", "свет в комнате", "в комнате", "в комнате свет", "в комнате люстру", "люстру в комнате":
 		return "extra1"
-	case "кухня", "кухню", "на кухне", "на кухню", "свет на кухне", "свет на кухню", "кухня свет", "свет кухни":
+	case "кухня", "кухню", "на кухне", "на кухню", "свет на кухне", "свет на кухню", "кухня свет", "свет кухни", "на кухне свет":
 		return "extra2"
 	case "первую подсветку", "подсветку один", "подсветку 1", "подсветку номер один", "подсветку номер 1", "подсветку первую":
 		return "backlight"
@@ -49,20 +49,104 @@ func houseMap(cfg *homeConfig) bool {
 	return seen["extra1"] && seen["extra2"] && seen["extra3"]
 }
 
+func houseVerb(word string) (on, valid bool) {
+	switch word {
+	case "включи", "зажги", "вруби":
+		return true, true
+	case "выключи", "погаси", "потуши", "отключи", "выруби":
+		return false, true
+	}
+	return false, false
+}
+
+// These are STT spellings inside an already active turn. They never
+// wake a sleeping speaker and never grant an action on their own.
+func houseAddress(text string) string {
+	s := strings.Join(strings.Fields(strings.ToLower(text)), " ")
+	first, rest, ok := strings.Cut(s, " ")
+	if ok {
+		switch strings.TrimSuffix(first, ",") {
+		case "джейкоб", "джэйкоб", "джейкоп", "джейкаб", "джейков", "джэйков", "джекоб", "джеков", "жейков", "жейкоб", "чайков", "пейков", "мейков", "jacob":
+			return rest
+		}
+	}
+	return s
+}
+
+func houseFinish(text string) bool {
+	if finishCommand(text) || returnStockCommand(text) {
+		return true
+	}
+	s := houseAddress(text)
+	if strings.ContainsAny(s, "?«»") {
+		return false
+	}
+	switch directRequest(s) {
+	case "закончили", "всё, закончили", "все, закончили", "давай закончим", "заверши разговор", "закончи разговор", "заверши сессию", "закончи сессию", "закончить сессию", "завершить сессию", "заверши диалог", "закончи диалог":
+		return true
+	}
+	return false
+}
+
+// A verb at either edge, one exact target, optional courtesy phrases.
+// Never mine reported speech, negative clauses or lists for commands.
+func houseRequest(text string) (string, bool, bool) {
+	s := switchRequest(houseAddress(text))
+	verb, target, ok := strings.Cut(s, " ")
+	if !ok {
+		return "", false, false
+	}
+	on, valid := houseVerb(strings.TrimSuffix(verb, ","))
+	if !valid {
+		i := strings.LastIndexByte(s, ' ')
+		on, valid = houseVerb(s[i+1:])
+		if !valid {
+			return "", false, false
+		}
+		target = s[:i]
+	}
+	target = strings.TrimPrefix(strings.TrimPrefix(target, "пожалуйста, "), "пожалуйста ")
+	return target, on, true
+}
+
+// An incomplete instruction must not get a fabricated spoken success.
+// Questions about what Jacob did are normal conversation, with no writes.
+func unclearLighting(text string) bool {
+	s := lightUtterance(houseAddress(text))
+	words := strings.Fields(strings.Trim(s, ".,!?"))
+	if len(words) == 0 {
+		return true
+	}
+	first := strings.TrimSuffix(words[0], ",")
+	if _, ok := houseVerb(first); ok {
+		return true
+	}
+	if _, ok := houseVerb(words[len(words)-1]); ok {
+		return true
+	}
+	if strings.HasPrefix(s, "можешь ") || strings.HasPrefix(s, "можешь, ") || strings.HasPrefix(s, "я прошу ") {
+		for _, w := range words {
+			switch w {
+			case "включить", "выключить", "погасить", "зажечь", "отключить":
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // This accepts only one complete positive imperative. Never continue a
 // previous action, search for a word inside a sentence, or use assistant text.
 func houseIntent(cfg *homeConfig, text string) ([]string, bool) {
-	s := switchRequest(text)
-	verb, target, ok := strings.Cut(s, " ")
-	if !ok || (verb != "включи" && verb != "выключи" && verb != "зажги" && verb != "погаси") {
+	target, on, ok := houseRequest(text)
+	if !ok {
 		return nil, false
 	}
-	on := verb == "включи" || verb == "зажги"
 	if strings.ContainsAny(target, "?!.,:;«»") {
 		return nil, false
 	}
 	switch target {
-	case "весь свет":
+	case "весь свет", "весь свет дома", "весь свет в доме":
 		return houseRoles, on
 	case "обе подсветки", "две подсветки":
 		return []string{"backlight", "backlight2"}, on

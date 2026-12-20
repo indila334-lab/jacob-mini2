@@ -18,7 +18,7 @@ type houseState struct {
 	Serial, Turns, Missed           int
 	Rows                            map[string]houseRow
 	dir                             string
-	WakeCount, ReplyCount           int
+	WakeCount, ReplyCount, Answers  int
 	Trigger, Cue                    string
 	ArmedMS, InputMS, ReplyMS       int64
 	armedAt, triggeredAt, waitingAt time.Time
@@ -26,16 +26,33 @@ type houseState struct {
 
 func (s *houseState) notify(status string) {
 	switch status {
+	case "PLAYBACK_DRAINED":
+		s.Answers++
+		s.Last = "PLAYBACK_DRAINED"
+	case "WAKE_NEAR":
+		if s.State == "ARMED" && s.Last != "WAKE_NEAR" {
+			s.Last = "WAKE_NEAR"
+			s.Serial++
+			s.save()
+		}
+		return
 	case "ARMED":
+		if s.Last == "WAKE_NEAR" {
+			s.Last = ""
+		}
 		s.armedAt = time.Now()
 	case "NAME", "NAME_SHIFTED", "BUTTON":
 		if s.armedAt.IsZero() {
 			return
 		}
+		if s.Last == "WAKE_NEAR" {
+			s.Last = ""
+		}
 		s.Trigger = status
 		s.WakeCount++
 		s.triggeredAt = time.Now()
 		s.ArmedMS = s.triggeredAt.Sub(s.armedAt).Milliseconds()
+		s.armedAt = time.Time{}
 		s.InputMS = 0
 		s.Cue = "PENDING"
 		status = "AWAKE"
@@ -54,7 +71,7 @@ func (s *houseState) notify(status string) {
 		}
 	}
 	switch status {
-	case "AWAKE", "ARMED", "READY", "QUESTION", "END_PAUSE", "END_FALLBACK", "WAIT_STT", "FINISH", "MUTED", "STOPPED", "BINDINGS", "NO_CHANNEL", "CHANNEL_FORMAT", "NO_AUDIO", "NO_INPUT", "INPUT_LOST", "VOICE_ERROR", "UNCLEAR", "NO_STT", "TIMEOUT", "BUSY_AUDIO", "RECEIVED", "RESULT", "LOCAL_START", "LISTENING", "SENDING", "STOCK_LOST":
+	case "SPEAKING", "PLAYBACK_DRAINED", "WAIT_ANSWER", "NO_ANSWER", "OUTPUT_FAILED", "AWAKE", "ARMED", "READY", "QUESTION", "END_PAUSE", "END_FALLBACK", "WAIT_STT", "FINISH", "MUTED", "STOPPED", "BINDINGS", "NO_CHANNEL", "CHANNEL_FORMAT", "NO_AUDIO", "NO_INPUT", "INPUT_LOST", "VOICE_ERROR", "UNCLEAR", "NO_STT", "TIMEOUT", "BUSY_AUDIO", "RECEIVED", "RESULT", "LOCAL_START", "LISTENING", "SENDING", "STOCK_LOST":
 		s.State = status
 		s.Serial++
 		s.save()
@@ -97,7 +114,7 @@ func (s *houseState) miss(reason string) {
 	s.notify(reason)
 }
 
-// One dedicated STT link per utterance. Never read a previous turn, generated
+// Accept only the first STT of this turn. Never read a previous turn, generated
 // response or tool call as a command. No retries of either speech or actions.
 func houseTranscript(ctx context.Context, w link) (string, string) {
 	timer := time.NewTimer(45 * time.Second)
@@ -126,7 +143,6 @@ func houseTranscript(ctx context.Context, w link) (string, string) {
 }
 
 func houseUtterance(ctx context.Context, e *engine) (string, string) {
-	defer e.drop()
 	if err := e.input(ctx, time.Now(), nextCue); err != nil {
 		switch {
 		case errors.Is(err, errIdle):
@@ -182,6 +198,9 @@ func (l *houseLoop) run(ctx context.Context) string {
 		if ctx.Err() != nil || !e.allowed() {
 			break
 		}
+		if why != "" {
+			e.drop()
+		}
 		switch why {
 		case "IDLE":
 			needName = true
@@ -195,14 +214,37 @@ func (l *houseLoop) run(ctx context.Context) string {
 			ok = false
 			continue
 		}
-		if finishCommand(text) || returnStockCommand(text) || directRequest(text) == "закончили" {
+		if houseFinish(text) {
 			return "FINISH"
 		}
 		roles, on := houseIntent(l.api.cfg, text)
+		if len(roles) == 0 && !unclearLighting(text) {
+			// Keep the link only for successful conversational turns. A light
+			// action ends its own link before making a single Yandex request.
+			s.notify("WAIT_ANSWER")
+			_, err := e.replyForQuestion(ctx, text)
+			ok = err == nil
+			if !ok {
+				e.drop()
+				if ctx.Err() != nil || !e.allowed() {
+					break
+				}
+				if errors.Is(err, errPlayback) {
+					s.miss("OUTPUT_FAILED")
+				} else {
+					s.miss("NO_ANSWER")
+				}
+			}
+			continue
+		}
+		e.drop()
 		if len(roles) == 0 {
 			s.miss("UNCLEAR")
 			ok = false
 			continue
+		}
+		if ctx.Err() != nil || !e.allowed() {
+			break
 		}
 		s.notify("SENDING")
 		rows := l.api.houseChange(ctx, roles, on)
@@ -211,11 +253,14 @@ func (l *houseLoop) run(ctx context.Context) string {
 	return "STOPPED"
 }
 
-// The optional player is opened only for a brief cue when the stock output
-// is idle. No mixer, LEDs, system settings, or stock services are changed.
-func houseCue(ctx context.Context, d device, first, success bool) bool {
+// Both the cue and normal answers yield to existing playback. No mixer,
+// LEDs, system settings, or stock services are changed.
+func houseOutputReady() bool {
 	b, err := os.ReadFile("/proc/asound/card0/pcm0p/sub0/status")
-	if err != nil || strings.TrimSpace(string(b)) != "closed" || !unmuted() {
+	return err == nil && strings.TrimSpace(string(b)) == "closed" && unmuted()
+}
+func houseCue(ctx context.Context, d device, first, success bool) bool {
+	if !houseOutputReady() {
 		return false
 	}
 	c, cancel := context.WithTimeout(ctx, 2*time.Second)
@@ -259,6 +304,12 @@ func houseAgent(parent context.Context, dir, run, release string) int {
 	cfg.Home = nil
 	e := &engine{allowed: allowed, notice: s.notify, connect: func(c context.Context) (link, error) { return dial(c, cfg) }}
 	d := device{dir: dir, notice: s.notify}
+	e.speaker = func(c context.Context) (player, error) {
+		if !allowed() || !houseOutputReady() {
+			return nil, errPlayback
+		}
+		return d.openPlayer(c)
+	}
 	go func() {
 		tick := time.NewTicker(50 * time.Millisecond)
 		defer tick.Stop()
@@ -283,7 +334,7 @@ func houseAgent(parent context.Context, dir, run, release string) int {
 		return in, nil
 	}
 	e.wake = func(c context.Context) error {
-		model := newKeyword()
+		model := newHouseKeyword()
 		if model == nil {
 			return errCapture
 		}
@@ -291,12 +342,12 @@ func houseAgent(parent context.Context, dir, run, release string) int {
 		// the name. Never monitor the physical key used by Alice.
 		path := filepath.Join(dir, "wake")
 		_ = os.Remove(path)
-		return e.localOnly(c, newReadySpotter(model), func() bool {
+		return e.localOnlyAt(c, newReadySpotter(model), func() bool {
 			if _, err := os.Stat(path); err == nil {
 				return os.Remove(path) == nil
 			}
 			return false
-		}, false)
+		}, false, houseLimits)
 	}
 	played := false
 	e.question = func(c context.Context, _ cueMode) (capture, error) {
