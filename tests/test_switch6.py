@@ -39,6 +39,8 @@ class Release(unittest.TestCase):
 
 
 class Chandelier(unittest.TestCase):
+    config_keys = {'url','mac','uuid','token','chandelier'}
+
     def setUp(self):
         self.session = patch.object(ram, 'ZIP', ZIP)
         self.session.start()
@@ -68,7 +70,7 @@ class Chandelier(unittest.TestCase):
         remote = a['remote']
         def verified(ssh,cmd,data=b''):
             if data.startswith(b'{"url"'):
-                self.assertEqual(set(json.loads(data)), {'url','mac','uuid','token','chandelier'})
+                self.assertEqual(set(json.loads(data)), self.config_keys)
                 self.assertNotIn(b'private',data)
             return remote(ssh,cmd,data)
         a['remote'] = verified

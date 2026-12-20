@@ -86,7 +86,7 @@ func (e *engine) peerConnected() {
 	e.peer = id
 }
 
-func (e *engine) disconnected(fallback string) {
+func (e *engine) disconnected(fallback string) string {
 	reason := ""
 	if link, ok := e.session.(observedLink); ok {
 		reason = link.endReason()
@@ -101,6 +101,7 @@ func (e *engine) disconnected(fallback string) {
 		e.limitPeer = e.peer
 	}
 	e.drop()
+	return reason
 }
 
 // Only starts the *next* acquisition. The old source has returned its release

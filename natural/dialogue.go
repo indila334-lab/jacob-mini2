@@ -39,6 +39,7 @@ type waitPad interface {
 
 type engine struct {
 	chandelier      bool
+	freshChandelier bool
 	quickVerified   bool
 	pendingLight    *lightTail
 	waitButton      func() waitPad
@@ -278,9 +279,18 @@ func (e *engine) reply(ctx context.Context) (time.Time, error) {
 				e.emptyTail = true
 				return time.Now(), errNoSpeech
 			}
+			if e.chandelier && speaking {
+				return zero, errNoTranscript
+			}
 			return zero, e.cloudFailure("REPLY_TIMEOUT")
 		case ev, ok := <-e.session.Events():
 			if !ok {
+				if e.chandelier && emptySTT {
+					return zero, errNoSpeech
+				}
+				if e.chandelier && speaking {
+					return zero, errNoTranscript
+				}
 				return zero, errCloud
 			}
 			if !e.allowed() {
@@ -451,6 +461,7 @@ func (e *engine) conversation(ctx context.Context) (int, error) {
 	var previous time.Time
 	completed := 0
 	cue := firstCue
+	fresh := e.chandelier && e.freshChandelier
 	for {
 		if err := ctx.Err(); err != nil {
 			return completed, err
@@ -486,18 +497,26 @@ func (e *engine) conversation(ctx context.Context) (int, error) {
 		}
 		when, err := e.reply(ctx)
 		if e.chandelier {
-			// One capture only. Never replay a late or second transcript.
+			// A transcript, including a rejected one, is terminal.
 			if err == errHandoff && ctx.Err() == nil && e.allowed() {
 				return 1, nil
 			}
-			// This mode exits before normal conversation recovery. Preserve
-			// the failure category, but never start a second capture or send.
+			// Only a failed reply after a clean input release is eligible.
+			// Close the wire before reopening the mic. Never replay old PCM.
 			switch err {
 			case errCloud:
-				if e.failure != "" {
-					e.notice(e.failure)
+				reason := e.failure
+				if reason == "" {
+					reason = e.disconnected("SOCKET_CLOSED")
 				} else {
-					e.disconnected("SOCKET_CLOSED")
+					e.notice(reason)
+					e.drop()
+				}
+				if fresh && (reason == "SOCKET_CLOSED" || reason == "SERVER_ERROR" || reason == "REPLY_TIMEOUT") && ctx.Err() == nil && e.allowed() {
+					fresh = false
+					e.notice("FRESH_QUESTION")
+					previous = time.Now()
+					continue
 				}
 			case errNoSpeech:
 				e.notice("EMPTY_STT")

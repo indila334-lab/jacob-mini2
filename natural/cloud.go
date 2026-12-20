@@ -18,6 +18,7 @@ import (
 )
 
 type credentials struct {
+	FreshChandelier       bool `json:"fresh_chandelier"`
 	Chandelier            bool `json:"chandelier"`
 	QuickLight            bool `json:"quick_light"`
 	URL, Token, MAC, UUID string

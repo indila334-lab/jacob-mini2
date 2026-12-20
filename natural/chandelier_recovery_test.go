@@ -7,37 +7,6 @@ import (
 	"testing/synctest"
 )
 
-// Bench only. Reuse the single-request path twice at most. The first call
-// owns and closes its wire. The second may only capture a new utterance.
-func benchFreshRequest(ctx context.Context, e engine) (int, error) {
-	notify := e.notice
-	var ended, released, eligible, decided bool
-	e.notice = func(s string) {
-		switch s {
-		case "END_PAUSE", "END_BUTTON":
-			ended = true
-		case "SOURCE_RELEASE_ACK":
-			released = true
-		case "REPLY_TIMEOUT", "SOCKET_CLOSED", "SERVER_ERROR":
-			eligible = true
-		case "RECOGNIZED", "REQUEST_ON", "REQUEST_OFF", "REQUEST_CANCEL":
-			decided = true
-		}
-		notify(s)
-	}
-	n, err := e.conversation(ctx)
-	if !e.chandelier || n != 0 || err != errCloud || !eligible || !ended || !released || decided || e.session != nil || ctx.Err() != nil || !e.allowed() {
-		return n, err
-	}
-	e.wake = nil
-	e.notice = notify
-	question := e.question
-	e.question = func(ctx context.Context, _ cueMode) (capture, error) {
-		return question(ctx, nextCue)
-	}
-	return e.conversation(ctx)
-}
-
 type benchRequestWire struct {
 	*interruptedReply
 	closed bool
@@ -45,7 +14,7 @@ type benchRequestWire struct {
 
 func (w *benchRequestWire) Close() { w.closed = true }
 
-func TestBenchFreshChandelier(t *testing.T) {
+func TestFreshChandelier(t *testing.T) {
 	text := func(s string) []event { return []event{{Type: "stt", Text: s}} }
 	on, off := text("Включи люстру"), text("Выключи люстру")
 	for _, tc := range []struct {
@@ -65,6 +34,9 @@ func TestBenchFreshChandelier(t *testing.T) {
 		{"first negative", text("Не включи люстру"), "", nil, "REQUEST_CANCEL"},
 		{"empty", text(" "), "", nil, ""},
 		{"early audio", []event{{audio: []byte{1}}}, "", nil, ""},
+		{"empty and closed", text(" "), "SOCKET_CLOSED", nil, ""},
+		{"speech started", []event{{Type: "tts", State: "start"}}, "SOCKET_CLOSED", nil, ""},
+		{"goodbye", nil, "SERVER_GOODBYE", nil, ""},
 		{"cancel", nil, "SOCKET_CLOSED", nil, ""},
 		{"mute", nil, "SOCKET_CLOSED", nil, ""},
 	} {
@@ -81,9 +53,13 @@ func TestBenchFreshChandelier(t *testing.T) {
 				allowed, released := true, true
 				wakes, opens, dials := 0, 0, 0
 				var decisions []string
-				e := engine{chandelier: true, allowed: func() bool { return allowed },
+				prompts := 0
+				e := engine{chandelier: true, freshChandelier: true, allowed: func() bool { return allowed },
 					wake: func(context.Context) error { wakes++; return nil },
 					notice: func(s string) {
+						if s == "FRESH_QUESTION" {
+							prompts++
+						}
 						if strings.HasPrefix(s, "REQUEST_") {
 							decisions = append(decisions, s)
 						}
@@ -118,13 +94,13 @@ func TestBenchFreshChandelier(t *testing.T) {
 						}
 						return fresh, nil
 					}}
-				n, err := benchFreshRequest(ctx, e)
+				n, err := e.conversation(ctx)
 				attempts := 1
 				if tc.second != nil {
 					attempts = 2
 				}
 				frames := 2 + int(pause/packetDuration)
-				if wakes != 1 || opens != attempts || dials != attempts || !released || !old.closed || old.stops != 1 || old.sent != frames || old.maxPCM != 2000 {
+				if prompts != attempts-1 || wakes != 1 || opens != attempts || dials != attempts || !released || !old.closed || old.stops != 1 || old.sent != frames || old.maxPCM != 2000 {
 					t.Fatal("capture lifecycle", wakes, opens, dials, old.sent, old.maxPCM)
 				}
 				if attempts == 2 && (!fresh.closed || fresh.stops != 1 || fresh.sent != frames || fresh.maxPCM != 11) {
