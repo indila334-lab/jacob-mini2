@@ -44,7 +44,7 @@ def build(out):
     items['wait_phone.py'] = timer.replace('WAIT01', 'WAIT02').encode()
     items['__main__.py'] = program
     items['DEVICE.sha256'] = sums
-    for name in ('cue.rs', 'cue_reference_test.go', 'cue_test.go', 'ram/build.py',
+    for name in ('cue.rs', 'chime.go', 'cue_test.go', 'ram/build.py',
                  'ram/build_cue.py', 'ram/cue_entry.in', 'termux/Jacob-Wait.py'):
         items['source/natural/'+name] = (NATURAL/name).read_bytes()
     info = json.loads(items['release.json'])

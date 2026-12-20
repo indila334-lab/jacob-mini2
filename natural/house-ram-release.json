@@ -1,0 +1,26 @@
+{
+  "audio": "vqe_0",
+  "devices": 10,
+  "file_bytes": {
+    "SHA256SUMS": 230,
+    "agent": 8650876,
+    "house.sh": 4045,
+    "pcm-output-armhf": 875164
+  },
+  "flash_kib": 0,
+  "follow_seconds": 30,
+  "hardware_verified": false,
+  "installer_sha256": "014a9ccfb5691b33af82de808bc0105e9bae74881784fc2c6d4f4d063170c42e",
+  "payload_bytes": 9530315,
+  "release": "41f5bb51e7bc1141bf2e73dbd789241580806ad44ffb593a142b045df9fe564c",
+  "roles": 5,
+  "sha256": {
+    "agent": "dfaa133a8a8377f8c619688ea8b618128c93af162c7d2bee241beba3dc84cf79",
+    "house.sh": "be9b4904cd860bbf7d3c0c80623836361c85f61a7110c31ba1c606c38325be61",
+    "pcm-output-armhf": "0948f9ffda5ca75d44a4d9a4ce410abdbe6f68653a20dab750f38da12a30267c"
+  },
+  "source_zip_sha256": "bf85cf9366a68f5da8d296c605098c445890a1699daa930cce12825568a556a8",
+  "status": "candidate",
+  "stock_service": "required",
+  "termux_zip_sha256": "62701c6bb76d0c03e5484f6496c6d4c32639aec099df87f941385e8fbbc52d85"
+}

@@ -1,0 +1,229 @@
+# The phone transports a verified kit and shows anonymous receipts. Once
+# running on the speaker, voice and light requests do not pass through Termux.
+TITLES = {'extra3':'Коридор','extra1':'Люстра','extra2':'Кухня',
+          'backlight':'Подсветка 1','backlight2':'Подсветка 2'}
+COUNTS = dict(zip(TITLES,(2,3,3,1,1)))
+STATES = {
+    'READY':'','RECEIVED':'','STOCK_LOST':'Связь со штатной службой потеряна.',
+    'LOCAL_START':'Проверяю совместный вход при работающей Алисе.',
+    'ARMED':'ЖДУ ИМЯ · Скажите «Джейкоб» или нажмите Enter в Termux.',
+    'LISTENING':'СЛУШАЮ · Скажите одну команду без имени.',
+    'QUESTION':'Отправляю фразу в XiaoZhi.',
+    'END_PAUSE':'Жду распознавания.', 'END_FALLBACK':'Жду распознавания.',
+    'WAIT_STT':'Жду распознавания.', 'SENDING':'Сверяю выбранный свет с Яндексом.',
+    'NO_CHANNEL':'NO_CHANNEL · Совместный вход недоступен. Алису не отключали.',
+    'NO_AUDIO':'NO_AUDIO · Штатный вход не передаёт звук. Алису не отключали.',
+    'CHANNEL_FORMAT':'CHANNEL_FORMAT · Формат звука не подходит. Алису не отключали.',
+    'NO_INPUT':'Не удалось открыть совместный вход.', 'INPUT_LOST':'Прервался вход с колонки.',
+    'NO_STT':'Нет текста команды. Свет не переключал.',
+    'TIMEOUT':'Нет ответа XiaoZhi. Свет не переключал.',
+    'UNCLEAR':'Не нашёл точной команды. Назовите действие и один источник света.',
+    'VOICE_ERROR':'Ошибка связи с XiaoZhi. Свет не переключал.',
+    'FINISH':'Проверка завершена голосом.', 'MUTED':'Микрофон выключен.',
+    'STOPPED':'Джейкоб остановлен.', 'BINDINGS':'Набор света отличается от проверенного. Привязки не менялись.',
+    'RESULT':'','BUSY_AUDIO':'Сигнал недоступен, смотрите строку СЛУШАЮ.',
+}
+REASONS = set('''OK CHECK_OFFLINE UNCONFIRMED OFFLINE UNREACHABLE BLOCKED AUTH GROUP_CHANGED
+    MISMATCH UNKNOWN RATE_LIMIT NOT_FOUND UNAVAILABLE NETWORK FORMAT API_ERROR REJECTED
+    UNEXPECTED NOTFOUND POWER FORBIDDEN BUSY INVALID DECLINED MALFORMED MISSING MIXED'''.split())
+ENDS = {'ACTIVE','DONE','START_FAILED','STOCK_LOST','MUTED','STALLED','AGENT_EXIT'}
+SLOT = dict(zip(TITLES, ('GROUP3','GROUP1','GROUP2','BACKLIGHT','BACKLIGHT2')))
+
+
+def key(role,on):
+    return SLOT[role]+('_ON' if on else '_OFF')
+
+
+def checked_house(raw,run):
+    doc=json.loads(raw)
+    check(set(doc)=={'Run','Release','State','Serial','Last','Turns','Missed','Rows'} and
+          doc['Run']==run and doc['Release']==RELEASE and doc['State'] in STATES and
+          (not doc['Last'] or doc['Last'] in STATES),'house_state')
+    check(all(type(doc[k]) is int and doc[k]>=0 for k in ('Turns','Serial','Missed')),'counters')
+    for slot,r in doc['Rows'].items():
+        check(set(r)=={'Role','On','Before','After','Route','Done','Result','Turn'},'row_fields')
+        n=COUNTS[r['Role']]
+        check(type(r['On']) is bool and slot==key(r['Role'],r['On']) and
+              type(r['Turn']) is int and 1<=r['Turn']<=doc['Turns'] and
+              type(r['Done']) is int and 0<=r['Done']<=n and r['Route'] in ('GROUP','DEVICES') and
+              all(re.fullmatch('[01?]{%d}'%n,r[k]) for k in ('Before','After')) and
+              re.sub('^(CHECK_|ACTION_)','',r['Result']) in REASONS,'row')
+    return doc
+
+
+def describe(r):
+    n=COUNTS[r['Role']]
+    want='1' if r['On'] else '0'
+    matched=r['After'].count(want)
+    changed=sum(a==str(1-int(want)) and b==want for a,b in zip(r['Before'],r['After']))
+    code=r['Result']
+    if code=='OK' and r['Done']==matched==n:
+        code='подтверждено' if changed else 'команда принята, перехода по данным Яндекса нет'
+    elif code=='OK':
+        code='нет полного подтверждения'
+    return f"{code} · ответы {r['Done']}/{n} · состояние {matched}/{n} · переход {changed}/{n}"
+
+
+def summary(doc):
+    print('ИТОГ · по данным Яндекса. Пропущенные команды не выполняются автоматически.')
+    for role,label in TITLES.items():
+        for on in (True,False):
+            row=doc['Rows'].get(key(role,on))
+            print(label,'·','вкл' if on else 'выкл','·',describe(row) if row else 'не проверено')
+
+
+class Screen:
+    serial=turn=miss=0
+    def show(self,doc):
+        if self.serial==doc['Serial']:
+            return
+        self.serial=doc['Serial']
+        if doc['Missed']>self.miss and doc['Last'] not in ('','RESULT',doc['State']):
+            print(STATES[doc['Last']])
+        self.miss=doc['Missed']
+        for r in sorted(doc['Rows'].values(),key=lambda x:x['Turn']):
+            if r['Turn']>self.turn:
+                print(TITLES[r['Role']],'·','включить' if r['On'] else 'выключить','·',describe(r),flush=True)
+        self.turn=doc['Turns']
+        if STATES[doc['State']]:
+            print(STATES[doc['State']],flush=True)
+
+
+def save_house(run,state,stock,doc):
+    folder=kit_path()
+    kit={name:(folder/name).read_bytes() for name in (*PINS,'SHA256SUMS','install.py','PHONE.sha256')}
+    verify_phone(folder,kit)
+    check(kit.pop('PHONE.sha256')==manifest(kit) and kit['install.py']==installer_source() and
+          digest(kit['SHA256SUMS'])==RELEASE and all(digest(kit[k])==v for k,v in PINS.items()),'archive')
+    dest=root()/('house-'+run)
+    # A later --status must not rewrite the first observation of stock health.
+    if dest.exists():
+        check(not dest.is_symlink() and regular(dest/'house.json'),'receipt')
+        stock=json.loads((dest/'house.json').read_bytes())['stock']
+        check(stock in ('ALICE_UP','ALICE_DOWN'),'stock')
+    raw=(json.dumps({'end':state,'stock':stock,'result':doc},sort_keys=True)+'\n').encode()
+    kit['house.json']=raw
+    kit['PHONE.sha256']=manifest(kit)
+    publish_private(dest,kit,folder)
+    verify_phone(dest,kit)
+    print('HOUSE_COPY_VERIFIED files='+str(len(kit))+' result='+digest(raw)+' phone='+digest(kit['PHONE.sha256']))
+
+
+def watch_house(ssh,run,mode='poll',once=False):
+    import select
+    screen=Screen()
+    last=''
+    quitting=False
+    while True:
+        try:
+            lines=manage(ssh,run,mode).splitlines()
+            check(len(lines) in (2,3) and lines[0] in ENDS and lines[1] in ('ALICE_UP','ALICE_DOWN'),'session')
+            state,stock=lines[:2]
+            if mode=='stop':
+                quitting=True
+            mode='poll'
+            doc=checked_house(lines[2],run) if len(lines)==3 else None
+            if doc:
+                screen.show(doc)
+                last=doc['State']
+            if state!='ACTIVE' or once:
+                print(state,stock,flush=True)
+                if doc and doc['Rows']:
+                    summary(doc)
+                elif doc:
+                    print('Подтверждений света нет.')
+                if state!='ACTIVE':
+                    save_house(run,state,stock,doc)
+                return
+            if not quitting and sys.stdin.isatty() and select.select([sys.stdin],[],[],0.35)[0]:
+                line=sys.stdin.readline()
+                if not line or line.strip().lower()=='q':
+                    print('Наблюдение закрыто. Джейкоб остаётся на колонке. Для остановки — --stop.')
+                    return
+                if last=='ARMED' and not line.strip():
+                    mode='wake'
+            elif quitting or not sys.stdin.isatty():
+                time.sleep(0.35)
+        except KeyboardInterrupt:
+            print('Останавливаю Джейкоба. Алиса продолжает работать.',flush=True)
+            mode='stop'
+
+
+def main():
+    import fcntl
+    os.umask(0o077)
+    parser=argparse.ArgumentParser(description='Джейкоб · освещение при работающей Алисе')
+    modes=parser.add_mutually_exclusive_group(required=True)
+    for name in ('trial','status','stop','resume'):
+        modes.add_argument('--'+name,action='store_true')
+    args=parser.parse_args()
+    folder=root()
+    folder.mkdir(parents=True,mode=0o700,exist_ok=True)
+    ref=folder/('house-'+RELEASE+'.json')
+    ssh=connection(None)
+    with os.fdopen(os.open(folder/'house.lock',os.O_WRONLY|os.O_CREAT|os.O_NOFOLLOW,0o600),'wb') as lock:
+        try:
+            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit('Запуск уже выполняется.')
+        old=read_private(ref)
+        run=None
+        if old is not None:
+            check(old['release']==RELEASE,'release')
+            prior=old['run']
+            exists=remote(ssh,paths(prior)+'''
+if [ -d "$base" ] && [ ! -L "$base" ]; then echo FOUND; else echo GONE; fi
+''')
+            check(exists in ('FOUND','GONE'),'session_check')
+            if exists=='FOUND':
+                state=manage(ssh,prior,'poll').splitlines()[0]
+                if not args.trial or state=='ACTIVE':
+                    run=prior
+                else:
+                    watch_house(ssh,prior,once=True)
+        if not run:
+            if not args.trial:
+                print('Предыдущего запуска в RAM нет. Команды не отправлены.')
+                return
+            ready=remote(ssh,paths('0'*24)+f'''
+if pidof maind >/dev/null && pidof quasar_launcher2 >/dev/null && [ ! -e "{SHM}/jacob-independent-capture.lock" ]; then echo UP; else echo BUSY; fi
+''')
+            require(ready=='UP','Алиса не запущена или есть другой сеанс. Ничего не меняю.')
+            secret=owner_file()
+            lights=json.loads(secret)['home']['lights']
+            require({k:len(v) for k,v in lights.items()}==COUNTS,'Состав выбранного света отличается. Настройки не изменены.')
+            files=files_for_trial()
+            prepare(files)
+            run=secrets.token_hex(12)
+            print('Джейкоб · голосовые команды свету. Алиса остаётся включённой. После имени просьба передаётся в XiaoZhi.')
+            print('Сначала «Джейкоб», затем после сигнала «Включи свет в коридоре». Новая команда после сигнала или СЛУШАЮ.')
+            print('Один короткий сигнал после команды — подтверждение Яндекса. Двойной — смотрите результат в Termux.')
+            print('После 30 секунд тишины снова ждёт имя. Выход — «Заверши разговор» или Ctrl+C. Q и Enter закрывают только экран.')
+            print('ID='+run,flush=True)
+            stage(ssh,run,files)
+            tmp=folder/('.house-'+secrets.token_hex(8))
+            with tmp.open('xb') as f:
+                f.write(json.dumps(dict(release=RELEASE,run=run)).encode())
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp,ref)
+            sync_dir(folder)
+            try:
+                check(manage(ssh,run,'trial',secret)=='STARTED='+run,'start')
+            except KeyboardInterrupt:
+                print('Останавливаю Джейкоба. Алиса продолжает работать.',flush=True)
+                args.stop=True
+            finally:
+                del secret
+            if not args.stop:
+                print('Алиса работает. Джейкоб запущен из RAM, проверяю звук.',flush=True)
+    watch_house(ssh,run,'stop' if args.stop else 'poll',args.status)
+
+
+if __name__=='__main__':
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit('Остановлено. Для остановки активного сеанса используйте --stop.')
+    except (OSError,ValueError,TypeError,KeyError,AttributeError,IndexError,subprocess.TimeoutExpired,tarfile.TarError,zipfile.BadZipFile) as exc:
+        sys.exit('HOUSE_ERROR='+type(exc).__name__+' · Сохраните эту строку. Если запуск начался, используйте --status.')

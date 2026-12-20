@@ -2,3 +2,5 @@ github.com/coder/websocket v1.8.15 h1:6B2JPeOGlpff2Uz6vOEH1Vzpi0iUz20A+lPVhPHtNU
 github.com/coder/websocket v1.8.15/go.mod h1:NX3SzP+inril6yawo5CQXx8+fk145lPDC6pumgx0mVg=
 github.com/skrashevich/go-opus v0.1.1 h1:ZUY93HyX3jXEYNzimcQbGjg9ujy91ZaRhGikaV3DwGU=
 github.com/skrashevich/go-opus v0.1.1/go.mod h1:i+iY/zdmge97oxiFkw2dtk3CUnNheH5zhtPkpsvzJHw=
+google.golang.org/protobuf v1.36.10 h1:AYd7cD/uASjIL6Q9LiTjz8JLcrh/88q5UObnmY3aOOE=
+google.golang.org/protobuf v1.36.10/go.mod h1:HTf+CrKn2C3g5S8VImy6tdcUvCska2kB7j23XfzDpco=
