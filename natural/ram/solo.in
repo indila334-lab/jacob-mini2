@@ -1,0 +1,132 @@
+# Recovery and observation are optional. No sockets or phone processes survive
+# a successful startup. Store just the run reference on the phone.
+def remember(path, run):
+    tmp = path.with_name('.solo-' + secrets.token_hex(12))
+    with tmp.open('xb') as f:
+        f.write(json.dumps({'run': run, 'release': RELEASE}).encode())
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+    sync_dir(path.parent)
+
+
+def exists_on_device(ssh, run):
+    state = remote(ssh, paths(run) + '''
+if [ ! -e "$base" ] && [ ! -L "$base" ]; then echo MISSING; else echo PRESENT; fi
+''')
+    check(state in ('PRESENT', 'MISSING'), 'presence')
+    return state == 'PRESENT'
+
+
+def archived_kit():
+    folder = kit_path()
+    saved_player(folder)
+    files = {name:(folder/name).read_bytes() for name in (*PINS,'SHA256SUMS')}
+    check(digest(files['SHA256SUMS']) == RELEASE and
+          all(digest(files[k]) == v for k,v in PINS.items()), 'kit')
+    return files
+
+
+def observe(ssh, run, mode, files=None):
+    display = Display()
+    while True:
+        lines = manage(ssh, run, mode).splitlines()
+        check(lines and lines[0] in ('ACTIVE','SAVED','ENDED','STAGED','SOLO_READY'), 'progress')
+        state = lines[0]
+        if state == 'SOLO_READY' and mode != 'stop':
+            print('SOLO_READY · Джейкоб работает на колонке. Теперь можно закрыть Termux и выключить телефон.')
+            print('Скажите «Джейкоб». После сигнала говорите без имени. Через 30 секунд тишины он снова ждёт имя.')
+            print('Для выхода во время разговора скажите «Верни Алису». Без сети можно выключить микрофон кнопкой.')
+            return state
+        if state in ('SAVED','ENDED'):
+            status = lines[3] if state == 'SAVED' else lines[1]
+            if status != 'STOCK_RESTORE=confirmed':
+                raise SystemExit('STOCK_RESTORE=unconfirmed · Возврат Алисы не подтверждён. Новый запуск отменён.')
+            print('Джейкоб остановлен. Алиса вернулась.', flush=True)
+            finish(run, files if files is not None else archived_kit(), lines, display)
+            return state
+        if state == 'STAGED':
+            print('Прошлый запуск не начался. Состояние микрофона не подтверждено.')
+            return state
+        if mode == 'poll':
+            print('SOLO_PENDING · Готовность пока не подтверждена. Проверка — --status, остановка — --stop.')
+            return state
+        time.sleep(0.35)
+
+
+def launch(ssh, ref):
+    files = files_for_trial()
+    prepare(files)
+    owner = json.loads(config())
+    check(set(owner) == {'url','mac','uuid','token'}, 'voice_only')
+    secret = json.dumps(dict(owner, talk=True), separators=(',', ':')).encode()
+    check(len(secret) <= 8192, 'config_size')
+    run = secrets.token_hex(12)
+    print('SOLO · один запуск до перезагрузки. Для ответов нужен интернет на колонке.')
+    print('Алиса будет приостановлена, часть ламп может быть недоступна. Дождитесь SOLO_READY.')
+    print('ID=' + run, flush=True)
+    # Fail before copying if a different talk/trial is using the microphone.
+    ready = remote(ssh, paths(run) + f'''
+if [ -e "{SHM}/jacob-independent-capture.lock" ] || [ -L "{SHM}/jacob-independent-capture.lock" ]; then
+ echo BUSY
+else
+ echo FREE
+fi
+''')
+    require(ready == 'FREE', 'Микрофон уже занят. Дождитесь окончания предыдущего запуска.')
+    stage(ssh, run, files)
+    try:
+        remember(ref, run)
+        check(manage(ssh, run, 'trial', secret) == 'STARTED='+run, 'start')
+        del owner, secret
+        if observe(ssh, run, 'detach', files) != 'SOLO_READY':
+            raise SystemExit('Джейкоб не запущен.')
+    except KeyboardInterrupt:
+        print('Отменяю запуск. Жду возврата Алисы.', flush=True)
+        observe(ssh, run, 'stop', files)
+
+
+def main():
+    import fcntl
+    os.umask(0o077)
+    parser = argparse.ArgumentParser(description='Джейкоб Solo · без телефона после SOLO_READY')
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--status', action='store_true', help='Посмотреть состояние или забрать итог')
+    modes.add_argument('--stop', action='store_true', help='Остановить Solo и дождаться Алисы')
+    args = parser.parse_args()
+    folder = root()
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    ref = folder/('solo-'+RELEASE+'.json')
+    # Serialize starts on this phone. The existing per-device capture lock
+    # still prevents concurrent owners from other launchers.
+    with os.fdopen(os.open(folder/'solo.lock', os.O_WRONLY|os.O_CREAT|os.O_NOFOLLOW, 0o600), 'wb') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit('Уже выполняется другая команда Solo.')
+        old = read_private(ref)
+        if not old and (args.status or args.stop):
+            print('На телефоне нет данных о запуске этой версии Solo.')
+            return
+        ssh = connection(None)
+        if old is not None:
+            check(old['release'] == RELEASE, 'release')
+            run = old['run']
+            if exists_on_device(ssh, run):
+                state = observe(ssh, run, 'stop' if args.stop else 'poll')
+                if args.stop or args.status or state not in ('ENDED','SAVED','STAGED'):
+                    return
+            else:
+                print('Предыдущего запуска уже нет в RAM колонки.')
+                if args.status or args.stop:
+                    return
+        launch(ssh, ref)
+
+
+if __name__=='__main__':
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit('Остановлено. Проверьте состояние Solo через --status.')
+    except (OSError,ValueError,TypeError,KeyError,AttributeError,IndexError,subprocess.TimeoutExpired,tarfile.TarError,zipfile.BadZipFile) as exc:
+        sys.exit('SOLO_ERROR='+type(exc).__name__+' · Если запуск начался, проверьте состояние через --status.')
