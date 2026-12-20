@@ -243,6 +243,9 @@ func (e *engine) replyForQuestion(ctx context.Context, question string) (time.Ti
 	defer func() {
 		if out != nil {
 			out.Abort()
+			if p, ok := out.(interface{ playbackStage() string }); ok && p.playbackStage() != "" && e.failure == "" {
+				e.failure = "PCM_" + p.playbackStage()
+			}
 		}
 	}()
 	var decoder audioDecoder

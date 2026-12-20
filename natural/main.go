@@ -347,9 +347,9 @@ func execute(ctx context.Context, dir, run, release string, trial bool) int {
 }
 
 func main() {
-	if len(os.Args) == 5 && os.Args[1] == "home-lights" && os.Getenv("JACOB_OWNER") == "mini2-house" {
+	if len(os.Args) == 5 && (os.Args[1] == "home-lights" || os.Args[1] == "duo") && os.Getenv("JACOB_OWNER") == "mini2-house" {
 		ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
-		code := houseAgent(ctx, os.Args[2], os.Args[3], os.Args[4])
+		code := houseAgent(ctx, os.Args[2], os.Args[3], os.Args[4], os.Args[1] == "duo")
 		cancel()
 		os.Exit(code)
 	}

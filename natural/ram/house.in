@@ -1,5 +1,9 @@
 # The phone transports a verified kit and shows anonymous receipts. Once
 # running on the speaker, voice and light requests do not pass through Termux.
+DUO = False
+ISSUES = {'PCM_OPEN','PCM_WRITE','PCM_DRAIN','LINK_CLOSED','REPLY_TIMEOUT',
+          'AUDIO_OUT_OF_ORDER','AUDIO_DECODE_FAILED','DUPLICATE_TTS_START','TOOL_WRITE_FAILED',
+          'NO_ANSWER','OUTPUT_FAILED','TIMEOUT','VOICE_ERROR','NO_STT','UNCLEAR'}
 TITLES = {'extra3':'Коридор','extra1':'Люстра','extra2':'Кухня',
           'backlight':'Подсветка 1','backlight2':'Подсветка 2'}
 COUNTS = dict(zip(TITLES,(2,3,3,1,1)))
@@ -43,11 +47,20 @@ def key(role,on):
 
 def checked_house(raw,run):
     doc=json.loads(raw)
-    check(set(doc)=={'Run','Release','State','Serial','Last','Turns','Answers','Missed','Rows','WakeCount','ReplyCount','Trigger','Cue','ArmedMS','InputMS','ReplyMS'} and
+    issue = doc.get('LastIssue','')
+    check(issue in ISSUES or issue=='','issue')
+    for k in ('Audio','IssueAudio'):
+        if k in doc:
+            entry=doc[k]
+            check(set(entry)=={'DecodedMS','DrainedMS'} and all(type(v) is int for v in entry.values()) and
+                  0<=entry['DrainedMS']<=entry['DecodedMS'],'audio_stats')
+    check(set(doc)-{'LastIssue','Audio','IssueAudio'}=={'Run','Release','State','Serial','Last','Turns','Answers','Missed','Rows','WakeCount','ReplyCount','Trigger','Cue','ArmedMS','InputMS','ReplyMS'} and
           doc['Run']==run and doc['Release']==RELEASE and doc['State'] in STATES and
           (not doc['Last'] or doc['Last'] in STATES),'house_state')
     check(all(type(doc[k]) is int and doc[k]>=0 for k in ('Turns','Answers','Serial','Missed','WakeCount','ReplyCount','ArmedMS','InputMS','ReplyMS')),'counters')
     check(doc['Trigger'] in ('','NAME','NAME_SHIFTED','BUTTON') and doc['Cue'] in ('','PENDING','PLAYED','SCREEN'),'wake')
+    if DUO:
+        check(doc['Turns']==0 and doc['Rows']=={},'duo_no_actions')
     for slot,r in doc['Rows'].items():
         check(set(r)=={'Role','On','Before','After','Route','Done','Result','Turn'},'row_fields')
         n=COUNTS[r['Role']]
@@ -80,6 +93,11 @@ def summary(doc):
             print(label,'·','вкл' if on else 'выкл','·',describe(row) if row else 'не проверено')
 
 
+def show_audio(label,entry):
+    if entry:
+        print(f"{label} · получено {entry['DecodedMS']} мс · проигрыватель подтвердил {entry['DrainedMS']} мс",flush=True)
+
+
 class Screen:
     serial=turn=miss=wake=reply=answers=0
     def show(self,doc):
@@ -95,10 +113,14 @@ class Screen:
             self.reply=doc['ReplyCount']
             print(f"Ожидание XiaoZhi после фразы · {doc['ReplyMS']/1000:.1f} с",flush=True)
         if doc['Answers']>self.answers:
+            show_audio('Звук ответа',doc.get('Audio'))
             self.answers=doc['Answers']
             print(f'Голосовых ответов воспроизведено · {self.answers}',flush=True)
         if doc['Missed']>self.miss and doc['Last'] not in ('','RESULT',doc['State']):
             print(STATES[doc['Last']])
+        if doc['Missed']>self.miss and doc.get('LastIssue'):
+            show_audio('При сбое',doc.get('IssueAudio'))
+            print('Последний сбой ·',doc['LastIssue'],'· всего',doc['Missed'],flush=True)
         self.miss=doc['Missed']
         for r in sorted(doc['Rows'].values(),key=lambda x:x['Turn']):
             if r['Turn']>self.turn:
@@ -153,7 +175,7 @@ def watch_house(ssh,run,mode='poll',once=False):
                     print('Итог сеанса · голосовых ответов',doc['Answers'],'· команд свету',doc['Turns'])
                 if doc and doc['Rows']:
                     summary(doc)
-                elif doc:
+                elif doc and not DUO:
                     print('Подтверждений света нет.')
                 if state!='ACTIVE':
                     save_house(run,state,stock,doc)
@@ -175,7 +197,7 @@ def watch_house(ssh,run,mode='poll',once=False):
 def main():
     import fcntl
     os.umask(0o077)
-    parser=argparse.ArgumentParser(description='Джейкоб · разговор и свет при работающей Алисе')
+    parser=argparse.ArgumentParser(description='Джейкоб · разговор с XiaoZhi' if DUO else 'Джейкоб · разговор и свет при работающей Алисе')
     modes=parser.add_mutually_exclusive_group(required=True)
     for name in ('trial','status','stop','resume'):
         modes.add_argument('--'+name,action='store_true')
@@ -212,16 +234,25 @@ if [ -d "$base" ] && [ ! -L "$base" ]; then echo FOUND; else echo GONE; fi
 if pidof maind >/dev/null && pidof quasar_launcher2 >/dev/null && [ ! -e "{SHM}/jacob-independent-capture.lock" ]; then echo UP; else echo BUSY; fi
 ''')
             require(ready=='UP','Алиса не запущена или есть другой сеанс. Ничего не меняю.')
-            secret=owner_file()
-            lights=json.loads(secret)['home']['lights']
-            require({k:len(v) for k,v in lights.items()}==COUNTS,'Состав выбранного света отличается. Настройки не изменены.')
+            if DUO:
+                version=remote(ssh,'[ "$(cat /system/vendor/quasar/version_full)" = "0.369.1.46.4778262943.20261013.299" ] && echo MATCH || echo STOP')
+                require(version=='MATCH','Версия .46 не подтверждена. Запуск отменён.')
+                secret=config()
+            else:
+                secret=owner_file()
+                lights=json.loads(secret)['home']['lights']
+                require({k:len(v) for k,v in lights.items()}==COUNTS,'Состав выбранного света отличается. Настройки не изменены.')
             files=files_for_trial()
             prepare(files)
             run=secrets.token_hex(12)
-            print('Джейкоб · House 3 · разговор и свет. Алиса остаётся включённой. После имени просьба передаётся в XiaoZhi.')
-            print('Скажите «Джейкоб». После сигнала или СЛУШАЮ можно задать вопрос или попросить переключить свет.')
-            print('Свет в комнате — люстра. Весь свет — все 10 устройств. Двойной сигнал — смотрите результат в Termux.')
-            print('После 30 секунд тишины снова ждёт имя. Выход — «Заверши разговор» или Ctrl+C. Q и Enter закрывают только экран.')
+            if DUO:
+                print('Duo · временный разговор в RAM. После имени голос передаётся в XiaoZhi. Светом и музыкой управляет Алиса.')
+                print('«Заверши разговор» или 30 секунд тишины вернут ожидание имени. Ctrl+C остановит пробу. Q и Enter закроют экран.')
+            else:
+                print('Джейкоб · House 3 · разговор и свет. Алиса остаётся включённой. После имени просьба передаётся в XiaoZhi.')
+                print('Скажите «Джейкоб». После сигнала или СЛУШАЮ можно задать вопрос или попросить переключить свет.')
+                print('Свет в комнате — люстра. Весь свет — все 10 устройств. Двойной сигнал — смотрите результат в Termux.')
+                print('После 30 секунд тишины снова ждёт имя. Выход — «Заверши разговор» или Ctrl+C. Q и Enter закрывают только экран.')
             print('ID='+run,flush=True)
             stage(ssh,run,files)
             tmp=folder/('.house-'+secrets.token_hex(8))

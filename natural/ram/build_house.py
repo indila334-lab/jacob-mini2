@@ -11,7 +11,7 @@ from build import HERE, NATURAL, build_agent, make_program, manifest, original, 
 SOLO = 'bf85cf9366a68f5da8d296c605098c445890a1699daa930cce12825568a556a8'
 
 
-def build(out):
+def build(out, duo=False):
     base = (NATURAL/'termux/Jacob-Solo-RAM.zip').read_bytes()
     if sha(base) != SOLO:
         raise ValueError('base archive')
@@ -22,6 +22,8 @@ def build(out):
     prev = json.loads(old['release.json'])
     out.mkdir(parents=True,exist_ok=True)
     shell = (HERE/'house.sh').read_bytes()
+    if duo:
+        shell = replace_once(shell.decode(), '"$v/agent" home-lights', '"$v/agent" duo').encode()
     subprocess.run(['sh','-n'], input=shell,check=True)
     if any(s in shell for s in (b'/etc/init.d',b'/data/',b'quasar/q',b'killall',b'pkill')):
         raise ValueError('shared mode only')
@@ -43,6 +45,10 @@ def build(out):
         ("('extra1','GROUP1'),('extra3','GROUP3')","('extra3','Коридор'),('extra1','Люстра'),('extra2','Кухня')"),
     ]:
         src = replace_once(src, before, after)
+    src=replace_once(src, 'DUO = False', f'DUO = {duo}')
+    if duo:
+        # A Duo launch has no local home credentials or discovery.
+        src=src[:src.index('def owner_file(')] + src[src.index('def remote('):]
     compile(src,'house','exec')
     sizes={k:len(v) for k,v in files.items()}
     sizes.update({'SHA256SUMS':len(sums),'pcm-output-armhf':prev['file_bytes']['pcm-output-armhf']})
@@ -50,6 +56,8 @@ def build(out):
                 source_zip_sha256=SOLO, installer_sha256=sha(src.encode()), sha256=pins,
                 file_bytes=sizes, payload_bytes=sum(sizes.values()), flash_kib=0,
                 stock_service='required', audio='vqe_0', dialogue=True, wake_sha256=sha((NATURAL/'wake/house3.f32').read_bytes()), roles=5, devices=10, follow_seconds=30)
+    if duo:
+        info.update(roles=0,devices=0,profile='duo',firmware='0.369.1.46.4778262943.20261013.299')
     items={'__main__.py':src.encode(),'DEVICE.sha256':sums,
            'release.json':(json.dumps(info,indent=2,sort_keys=True)+'\n').encode()}
     for k,data in old.items():
@@ -63,10 +71,14 @@ def build(out):
         items['source/natural/'+str(path.relative_to(NATURAL))]=path.read_bytes()
     for name in ('house3.f32','house_adapt.py','house_stress.py','train.py','synthesize.py','evaluate.py'):
         items['source/natural/wake/'+name]=(NATURAL/'wake'/name).read_bytes()
-    publish(out,'House3',items,info)
+    if duo:
+        items['source/natural/ram/house.sh']=shell
+    publish(out,'Duo' if duo else 'House3',items,info)
 
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('out',type=Path)
-    build(parser.parse_args().out)
+    parser.add_argument('--duo',action='store_true')
+    args=parser.parse_args()
+    build(args.out,args.duo)

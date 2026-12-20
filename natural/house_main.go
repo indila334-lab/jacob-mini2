@@ -15,6 +15,9 @@ import (
 // independent, so a failed repeat cannot borrow a previous success.
 type houseState struct {
 	Run, Release, State, Last       string
+	Audio                           *duoStats `json:",omitempty"`
+	IssueAudio                      *duoStats `json:",omitempty"`
+	LastIssue                       string    `json:",omitempty"`
 	Serial, Turns, Missed           int
 	Rows                            map[string]houseRow
 	dir                             string
@@ -110,6 +113,8 @@ func (s *houseState) record(rows []houseRow) bool {
 }
 func (s *houseState) miss(reason string) {
 	s.Missed++
+	s.LastIssue = reason
+	s.IssueAudio = nil
 	s.Last = reason
 	s.notify(reason)
 }
@@ -214,13 +219,26 @@ func (l *houseLoop) run(ctx context.Context) string {
 			ok = false
 			continue
 		}
-		if houseFinish(text) {
+		finish := houseFinish(text)
+		if l.api == nil && (finish || aliceAddress(text)) {
+			e.drop()
+			needName, ok = true, true
+			continue
+		}
+		if finish {
 			return "FINISH"
 		}
-		roles, on := houseIntent(l.api.cfg, text)
-		if len(roles) == 0 && !unclearLighting(text) {
+		var roles []string
+		var on bool
+		if l.api != nil {
+			roles, on = houseIntent(l.api.cfg, text)
+		}
+		if l.api == nil || (len(roles) == 0 && !unclearLighting(text)) {
 			// Keep the link only for successful conversational turns. A light
 			// action ends its own link before making a single Yandex request.
+			if l.api == nil {
+				s.Audio = &duoStats{}
+			}
 			s.notify("WAIT_ANSWER")
 			_, err := e.replyForQuestion(ctx, text)
 			ok = err == nil
@@ -229,11 +247,18 @@ func (l *houseLoop) run(ctx context.Context) string {
 				if ctx.Err() != nil || !e.allowed() {
 					break
 				}
+				reason := "NO_ANSWER"
 				if errors.Is(err, errPlayback) {
-					s.miss("OUTPUT_FAILED")
-				} else {
-					s.miss("NO_ANSWER")
+					reason = "OUTPUT_FAILED"
 				}
+				s.miss(reason)
+				s.IssueAudio = s.Audio
+				if e.failure != "" {
+					s.LastIssue = e.failure
+				} else if errors.Is(err, errCloud) {
+					s.LastIssue = "LINK_CLOSED"
+				}
+				s.save()
 			}
 			continue
 		}
@@ -277,7 +302,7 @@ func houseCue(ctx context.Context, d device, first, success bool) bool {
 	return p.Write(data) == nil && p.Drain() == nil
 }
 
-func houseAgent(parent context.Context, dir, run, release string) int {
+func houseAgent(parent context.Context, dir, run, release string, duo bool) int {
 	s := &houseState{Run: run, Release: release, Rows: map[string]houseRow{}, dir: dir}
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
@@ -285,23 +310,26 @@ func houseAgent(parent context.Context, dir, run, release string) int {
 	allowed := func() bool { return ctx.Err() == nil && unmuted() && !stop() }
 	config := filepath.Join(dir, "client.json")
 	cfg, err := loadCredentials(config)
-	if os.Remove(config) != nil || err != nil || cfg.Talk || cfg.QuickLight || cfg.Probe != nil || cfg.Chandelier || cfg.FreshChandelier || !houseMap(cfg.Home) {
+	if os.Remove(config) != nil || err != nil || cfg.Talk || cfg.QuickLight || cfg.Probe != nil || cfg.Chandelier || cfg.FreshChandelier || (duo && cfg.Home != nil) || (!duo && !houseMap(cfg.Home)) {
 		s.notify("BINDINGS")
 		return 2
 	}
 	// Before any Yandex request require the same stock audio service.
 	// The local subscription and the independent watchdog cover microphone use.
-	api := homeClient(cfg.Home, func() bool {
-		if !allowed() {
-			return false
-		}
-		checkCtx, done := context.WithTimeout(ctx, time.Second)
-		defer done()
-		return exec.CommandContext(checkCtx, "pidof", "maind").Run() == nil && allowed()
-	})
-	defer api.http.CloseIdleConnections()
-	// Only the local Yandex client needs this private map.
-	cfg.Home = nil
+	var api *homeAPI
+	if !duo {
+		api = homeClient(cfg.Home, func() bool {
+			if !allowed() {
+				return false
+			}
+			checkCtx, done := context.WithTimeout(ctx, time.Second)
+			defer done()
+			return exec.CommandContext(checkCtx, "pidof", "maind").Run() == nil && allowed()
+		})
+		defer api.http.CloseIdleConnections()
+		// Only the local Yandex client needs this private map.
+		cfg.Home = nil
+	}
 	e := &engine{allowed: allowed, notice: s.notify, connect: func(c context.Context) (link, error) { return dial(c, cfg) }}
 	d := device{dir: dir, notice: s.notify}
 	e.speaker = func(c context.Context) (player, error) {
@@ -309,6 +337,10 @@ func houseAgent(parent context.Context, dir, run, release string) int {
 			return nil, errPlayback
 		}
 		return d.openPlayer(c)
+	}
+	if duo {
+		direct := e.speaker
+		e.speaker = func(c context.Context) (player, error) { return &duoMeasured{newDuoOutput(c, direct), s.Audio}, nil }
 	}
 	go func() {
 		tick := time.NewTicker(50 * time.Millisecond)

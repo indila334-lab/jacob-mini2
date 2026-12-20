@@ -1,0 +1,32 @@
+{
+  "audio": "vqe_0",
+  "base_release": "320a3c5668a6faff8cdc3bb2e7ff4daa59eb494ffec6321c09c3a9eb75642f30",
+  "delta_bytes": 217876,
+  "devices": 0,
+  "dialogue": true,
+  "file_bytes": {
+    "SHA256SUMS": 230,
+    "agent": 8716412,
+    "house.sh": 4037,
+    "pcm-output-armhf": 875164
+  },
+  "firmware": "0.369.1.46.4778262943.20261013.299",
+  "flash_kib": 0,
+  "follow_seconds": 30,
+  "hardware_verified": false,
+  "installer_sha256": "e73973234e0226672320d8deffd3627bd592c4b4cc776c0e1ef0eb91c663f374",
+  "payload_bytes": 9595843,
+  "profile": "duo",
+  "release": "3d3ccf1a86733571ba324e116bc652a5db90af8eb4dcefde9fcad6aef2203ee5",
+  "roles": 0,
+  "sha256": {
+    "agent": "ff67f0b5aa89b210ea9a762ed54a28af8b96346dd0f2d878b7936d2dbd0d8cfb",
+    "house.sh": "c8afbc0591b77de73499c7c04bf3243b8f2996ccd1c1d83bcee26648511df89e",
+    "pcm-output-armhf": "0948f9ffda5ca75d44a4d9a4ce410abdbe6f68653a20dab750f38da12a30267c"
+  },
+  "source_zip_sha256": "bf85cf9366a68f5da8d296c605098c445890a1699daa930cce12825568a556a8",
+  "status": "candidate",
+  "stock_service": "required",
+  "termux_zip_sha256": "b690bd9bd5e954fcbcd60af42d98ff54e24fd27bd2821f599e7a3ab2dab489bd",
+  "wake_sha256": "30ca0b9cb248ef6ba4c602de70513ce36657d0eff4ffef39af6ad448019fd88b"
+}
