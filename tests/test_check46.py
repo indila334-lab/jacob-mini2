@@ -18,7 +18,7 @@ class Check46(unittest.TestCase):
             (d/'proc/mounts').write_text('a / ext4 ro 0 0\nb '+tmp+'/data ubifs rw,noatime 0 0\n')
             if version:
                 (d/'system/vendor/quasar/version_full').write_text(version+'\n')
-            script = check['PROBE'].replace('/dev/shm',tmp+'/dev/shm')
+            script = check['DEFAULT'].replace('/dev/shm',tmp+'/dev/shm')
             for name in ['etc','data','system','proc']:
                 script = script.replace('/'+name+'/', tmp+'/'+name+'/')
             script = script.replace('*/'+tmp.lstrip('/')+'/etc/', '*/etc/')
@@ -50,4 +50,21 @@ class Check46(unittest.TestCase):
             (d/'jacob-r4diag/r4diag-phone.sh').write_text('-p 2222 root@192.168.1.55 sh')
             argv=check['connection'](d)
             self.assertIn('-oStrictHostKeyChecking=yes',argv)
-            self.assertEqual(shlex.split(argv[-1]),['sh','-c',check['PROBE']])
+            self.assertEqual(shlex.split(argv[-1]),['sh','-c',check['DEFAULT']])
+
+    def test_real_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d=Path(tmp)
+            for path in ('data','other/jacob-natural','etc/init.d','proc','system/vendor/quasar'):
+                (d/path).mkdir(parents=True)
+            (d/'data/opt').symlink_to(d/'other')
+            (d/'system/vendor/quasar/version_full').write_text('0.369.1.46.4778262943.20261013.299')
+            (d/'proc/mounts').write_text('dev / squashfs ro 0 0\ndev '+tmp+'/other ubifs rw,noatime 0 0\n')
+            script=check['SPACE']
+            for name in ('etc','data','system','proc'):
+                script=script.replace('/'+name+'/',tmp+'/'+name+'/')
+            data=subprocess.check_output(['sh','-c',script])
+            self.assertNotIn(tmp.encode(),data)
+            r=check['clean'](data,True)
+            self.assertEqual((r['DATA_PATH'],r['DATA_FS'],r['DATA_TYPE'],r['INIT_FS']), ('LINK','RW','ubifs','RO'))
+            self.assertTrue(r['APP_KIB'].isdigit())

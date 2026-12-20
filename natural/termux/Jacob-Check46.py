@@ -14,6 +14,8 @@ case "$v" in
   '') echo VERSION=UNKNOWN; exit 0;;
   *) echo VERSION=DIFFERENT; exit 0;;
 esac
+"""
+DEFAULT = PROBE + r"""
 free_kib() {
  n=$(df -k "$1" 2>/dev/null | awk 'END {print $(NF-2)}')
  case "$n" in ''|*[!0-9]*) echo UNKNOWN;; *) echo "$n";; esac
@@ -51,19 +53,62 @@ FIELDS = {
 }
 
 
-def clean(raw):
+SPACE = PROBE + r"""
+# Resolve directory symlinks before comparing with the mount table.
+volume() {
+ tag=$1
+ target=$(cd -P "$2" 2>/dev/null && pwd -P) || target=
+ if [ -z "$target" ]; then echo "${tag}_PATH=UNKNOWN"; return; fi
+ if [ "$target" = "$2" ]; then echo "${tag}_PATH=DIRECT"; else echo "${tag}_PATH=LINK"; fi
+ df -k "$target" 2>/dev/null | awk -v t="$tag" 'END {
+ if (NF>=5 && $(NF-2) ~ /^[0-9]+$/ && $(NF-4) ~ /^[0-9]+$/) {
+ print t"_TOTAL_KIB=" $(NF-4); print t"_KIB=" $(NF-2)
+ } else {print t"_TOTAL_KIB=UNKNOWN"; print t"_KIB=UNKNOWN"}}'
+ awk -v p="$target" -v t="$tag" '($2=="/" || $2==p || index(p,$2"/")==1) && length($2)>=n {
+ n=length($2); k=($4 ~ /(^|,)rw(,|$)/?"RW":($4 ~ /(^|,)ro(,|$)/?"RO":"UNKNOWN"))
+ f=$3; m=($2=="/"?"ROOT":($2=="/bkupgrade"?"BACKUP":"OTHER"))
+ } END {print t"_FS=" (k ? k : "UNKNOWN");print t"_TYPE=" (f ~ /^(ubifs|squashfs|ext[234]|overlay|tmpfs|ramfs|jffs2|erofs)$/ ? f : "OTHER");print t"_MOUNT=" (m ? m : "UNKNOWN")}' /proc/mounts
+}
+volume DATA /data/opt
+volume INIT /etc/init.d
+if [ -d /data/opt/jacob-natural ] && [ ! -L /data/opt/jacob-natural ]; then
+ du -sk /data/opt/jacob-natural 2>/dev/null | awk '$1 ~ /^[0-9]+$/ {print "APP_KIB=" $1}'
+fi
+"""
+SPACE_FIELDS = {
+    'VERSION': 'EXACT_46|UNKNOWN|DIFFERENT',
+    'APP_KIB': '[0-9]{1,10}',
+    **{k+'_'+part: rule for k in ('DATA','INIT') for part,rule in {
+        'KIB':'[0-9]{1,10}|UNKNOWN', 'TOTAL_KIB':'[0-9]{1,10}|UNKNOWN',
+        'FS':'RO|RW|UNKNOWN', 'TYPE':'ubifs|squashfs|ext[234]|overlay|tmpfs|ramfs|jffs2|erofs|OTHER',
+        'MOUNT':'ROOT|BACKUP|OTHER|UNKNOWN', 'PATH':'DIRECT|LINK|UNKNOWN'}.items()},
+}
+
+
+def clean(raw, space=False):
+    fields = SPACE_FIELDS if space else FIELDS
     result = {}
     for line in raw.decode('ascii').splitlines():
         key, _, val = line.partition('=')
-        if key in result or key not in FIELDS or not re.fullmatch(FIELDS[key], val):
+        if key in result or key not in fields or not re.fullmatch(fields[key], val):
             raise ValueError
         result[key] = val
-    if 'VERSION' not in result or result.keys() != (FIELDS.keys() if result['VERSION']=='EXACT_46' else {'VERSION'}):
+    required = {'VERSION'}
+    if result.get('VERSION') == 'EXACT_46':
+        required = set(fields)
+        if space:
+            required.discard('APP_KIB')
+            for tag in ('DATA','INIT'):
+                if result.get(tag+'_PATH') == 'UNKNOWN':
+                    required -= {tag+'_'+key for key in ('FS','TYPE','KIB','TOTAL_KIB','MOUNT')}
+            if 'APP_KIB' in result:
+                required.add('APP_KIB')
+    if result.keys()!=required:
         raise ValueError
     return result
 
 
-def connection(home):
+def connection(home, space=False):
     key = home/'alice-mini2-phone'
     old = home/'jacob-r4diag/r4diag-phone.sh'
     if not key.is_file() or key.is_symlink():
@@ -75,16 +120,17 @@ def connection(home):
     if not ip.is_private or ip.is_loopback or ip.is_unspecified or ip.is_link_local:
         raise ValueError
     return ['ssh','-F','/dev/null','-T','-oBatchMode=yes','-oStrictHostKeyChecking=yes','-oIdentitiesOnly=yes',
-            '-oConnectTimeout=8','-i',str(key),'-p','2222','root@'+str(ip),'sh -c '+shlex.quote(PROBE)]
+            '-oConnectTimeout=8','-i',str(key),'-p','2222','root@'+str(ip),'sh -c '+shlex.quote(SPACE if space else DEFAULT)]
 
 
 def main():
+    space = sys.argv[1:] == ['--space']
     print('Mini 2 · только чтение. Без установки, обновления и перезапуска.')
     try:
-        proc = subprocess.run(connection(Path.home()), stdin=subprocess.DEVNULL,
+        proc = subprocess.run(connection(Path.home(), space), stdin=subprocess.DEVNULL,
                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                               check=True, timeout=35)
-        result = clean(proc.stdout)
+        result = clean(proc.stdout, space)
     except (ValueError, EOFError, OSError, subprocess.SubprocessError):
         sys.exit('Не удалось сверить данные. Ничего не меняли.')
     for key, value in result.items():
