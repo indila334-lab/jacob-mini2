@@ -35,8 +35,10 @@ if [ -f "$d/stop" ]; then emit STOPPED 2 0 '{}'; else emit FINISH 2 1 "$row"; fi
 
 
 class House(unittest.TestCase):
+    archive=KIT
+    agent=AGENT
     def test_inventory(self):
-        with zipfile.ZipFile(KIT) as z:
+        with zipfile.ZipFile(self.archive) as z:
             items = {name: z.read(name) for name in z.namelist()}
         self.assertEqual(items.pop("SHA256SUMS"), ram.build.manifest(items))
         info = json.loads(items["release.json"])
@@ -67,12 +69,12 @@ class House(unittest.TestCase):
     def launch(self,mode):
         m=ram.Model()
         self.addCleanup(m.doCleanups)
-        with patch.object(ram,"ZIP",KIT):
+        with patch.object(ram,"ZIP",self.archive):
             m.setUp()
         m.files.pop("capture")
-        m.files["agent"]=AGENT
+        m.files["agent"]=self.agent
         if mode=="no_input":
-            m.files["agent"]=AGENT.split(b"emit ARMED")[0]+b"emit NO_CHANNEL 1 0 '{}'\nexit 6\n"
+            m.files["agent"]=self.agent.split(b"emit ARMED")[0]+b"emit NO_CHANNEL 1 0 '{}'\nexit 6\n"
         if mode=="muted":
             (m.root/"gpio").write_text("0")
         m.repin()
@@ -108,7 +110,7 @@ class House(unittest.TestCase):
             return result
         a["manage"]=manage
         self.addCleanup(os.umask,os.umask(0o077))
-        with patch.object(sys,"argv",[str(KIT),"--trial"]), redirect_stdout(io.StringIO()) as out, \
+        with patch.object(sys,"argv",[str(self.archive),"--trial"]), redirect_stdout(io.StringIO()) as out, \
                 patch.object(a["secrets"],"token_hex",side_effect=lambda n:"1"*24 if n==12 else os.urandom(n).hex()):
             if mode=="muted":
                 with self.assertRaises(SystemExit):
@@ -141,3 +143,26 @@ class House(unittest.TestCase):
         else:
             self.assertEqual(record["result"]["Turns"],0)
             self.assertEqual(record["result"]["State"],"STOPPED" if mode=="interrupt" else "NO_CHANNEL")
+
+
+
+class House2(House):
+    archive=ram.build.NATURAL/"termux/Jacob-House2-RAM.zip"
+    agent=AGENT.replace(b'"Missed":0,', b'"Missed":0,"Trigger":"NAME","WakeCount":1,"Cue":"PLAYED","ArmedMS":3700,"InputMS":279,"ReplyMS":1620,"ReplyCount":1,')
+
+    def test_clock_labels(self):
+        with patch.object(ram,"ZIP",self.archive):
+            a=ram.load()
+        doc=dict(Run="a"*24, Release=a["RELEASE"], Serial=3, Turns=0, Last="TIMEOUT",
+                 Missed=1, State="LISTENING", Rows={}, Trigger="BUTTON", WakeCount=1, Cue="SCREEN",
+                 ArmedMS=3300, InputMS=35, ReplyMS=45000, ReplyCount=1)
+        screen=a["Screen"]()
+        with redirect_stdout(io.StringIO()) as out:
+            for n in (3,4):
+                doc["Serial"]=n
+                screen.show(a["checked_house"](json.dumps(doc),doc["Run"]))
+        for text in ("Enter · от начала ожидания 3.3 с", "35 мс", "без сигнала", "45.0 с"):
+            self.assertEqual(out.getvalue().count(text),1)
+        doc["Trigger"]="not allowed"
+        with self.assertRaises(ValueError):
+            a["checked_house"](json.dumps(doc),doc["Run"])

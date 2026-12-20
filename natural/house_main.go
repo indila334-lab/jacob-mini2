@@ -14,15 +14,47 @@ import (
 // Bounded, anonymous evidence. Latest result in each of the ten slots is
 // independent, so a failed repeat cannot borrow a previous success.
 type houseState struct {
-	Run, Release, State, Last string
-	Serial, Turns, Missed     int
-	Rows                      map[string]houseRow
-	dir                       string
+	Run, Release, State, Last       string
+	Serial, Turns, Missed           int
+	Rows                            map[string]houseRow
+	dir                             string
+	WakeCount, ReplyCount           int
+	Trigger, Cue                    string
+	ArmedMS, InputMS, ReplyMS       int64
+	armedAt, triggeredAt, waitingAt time.Time
 }
 
 func (s *houseState) notify(status string) {
 	switch status {
-	case "ARMED", "READY", "QUESTION", "END_PAUSE", "END_FALLBACK", "WAIT_STT", "FINISH", "MUTED", "STOPPED", "BINDINGS", "NO_CHANNEL", "CHANNEL_FORMAT", "NO_AUDIO", "NO_INPUT", "INPUT_LOST", "VOICE_ERROR", "UNCLEAR", "NO_STT", "TIMEOUT", "BUSY_AUDIO", "RECEIVED", "RESULT", "LOCAL_START", "LISTENING", "SENDING", "STOCK_LOST":
+	case "ARMED":
+		s.armedAt = time.Now()
+	case "NAME", "NAME_SHIFTED", "BUTTON":
+		if s.armedAt.IsZero() {
+			return
+		}
+		s.Trigger = status
+		s.WakeCount++
+		s.triggeredAt = time.Now()
+		s.ArmedMS = s.triggeredAt.Sub(s.armedAt).Milliseconds()
+		s.InputMS = 0
+		s.Cue = "PENDING"
+		status = "AWAKE"
+	case "LISTENING":
+		if !s.triggeredAt.IsZero() {
+			s.InputMS = time.Since(s.triggeredAt).Milliseconds()
+			s.triggeredAt = time.Time{}
+		}
+	case "WAIT_STT":
+		s.waitingAt = time.Now()
+	case "RECEIVED":
+		if !s.waitingAt.IsZero() {
+			s.ReplyMS = time.Since(s.waitingAt).Milliseconds()
+			s.ReplyCount++
+			s.waitingAt = time.Time{}
+		}
+	}
+	switch status {
+	case "AWAKE", "ARMED", "READY", "QUESTION", "END_PAUSE", "END_FALLBACK", "WAIT_STT", "FINISH", "MUTED", "STOPPED", "BINDINGS", "NO_CHANNEL", "CHANNEL_FORMAT", "NO_AUDIO", "NO_INPUT", "INPUT_LOST", "VOICE_ERROR", "UNCLEAR", "NO_STT", "TIMEOUT", "BUSY_AUDIO", "RECEIVED", "RESULT", "LOCAL_START", "LISTENING", "SENDING", "STOCK_LOST":
 		s.State = status
 		s.Serial++
 		s.save()
@@ -106,7 +138,9 @@ func houseUtterance(ctx context.Context, e *engine) (string, string) {
 		}
 	}
 	e.notice("WAIT_STT")
-	return houseTranscript(ctx, e.session)
+	text, reason := houseTranscript(ctx, e.session)
+	e.notice("RECEIVED")
+	return text, reason
 }
 
 type houseLoop struct {
@@ -129,7 +163,15 @@ func (l *houseLoop) run(ctx context.Context) string {
 				break
 			}
 		}
-		if !l.bell(ctx, needName, ok) {
+		played := l.bell(ctx, needName, ok)
+		if needName {
+			if played {
+				s.Cue = "PLAYED"
+			} else {
+				s.Cue = "SCREEN"
+			}
+		}
+		if !played {
 			s.notify("BUSY_AUDIO")
 		}
 		if ctx.Err() != nil || !e.allowed() {
@@ -232,7 +274,14 @@ func houseAgent(parent context.Context, dir, run, release string) int {
 			}
 		}
 	}()
-	e.mic = func(c context.Context, _ bool) (capture, error) { return openShared(c, allowed, s.notify) }
+	e.mic = func(c context.Context, _ bool) (capture, error) {
+		in, err := openShared(c, allowed, s.notify)
+		if err != nil {
+			return nil, err
+		}
+		in.wakeOnly = true
+		return in, nil
+	}
 	e.wake = func(c context.Context) error {
 		model := newKeyword()
 		if model == nil {

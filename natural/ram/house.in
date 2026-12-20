@@ -4,6 +4,7 @@ TITLES = {'extra3':'Коридор','extra1':'Люстра','extra2':'Кухня
           'backlight':'Подсветка 1','backlight2':'Подсветка 2'}
 COUNTS = dict(zip(TITLES,(2,3,3,1,1)))
 STATES = {
+    'AWAKE':'Имя или Enter приняты. Дождитесь сигнала или СЛУШАЮ.',
     'READY':'','RECEIVED':'','STOCK_LOST':'Связь со штатной службой потеряна.',
     'LOCAL_START':'Проверяю совместный вход при работающей Алисе.',
     'ARMED':'ЖДУ ИМЯ · Скажите «Джейкоб» или нажмите Enter в Termux.',
@@ -36,10 +37,11 @@ def key(role,on):
 
 def checked_house(raw,run):
     doc=json.loads(raw)
-    check(set(doc)=={'Run','Release','State','Serial','Last','Turns','Missed','Rows'} and
+    check(set(doc)=={'Run','Release','State','Serial','Last','Turns','Missed','Rows','WakeCount','ReplyCount','Trigger','Cue','ArmedMS','InputMS','ReplyMS'} and
           doc['Run']==run and doc['Release']==RELEASE and doc['State'] in STATES and
           (not doc['Last'] or doc['Last'] in STATES),'house_state')
-    check(all(type(doc[k]) is int and doc[k]>=0 for k in ('Turns','Serial','Missed')),'counters')
+    check(all(type(doc[k]) is int and doc[k]>=0 for k in ('Turns','Serial','Missed','WakeCount','ReplyCount','ArmedMS','InputMS','ReplyMS')),'counters')
+    check(doc['Trigger'] in ('','NAME','NAME_SHIFTED','BUTTON') and doc['Cue'] in ('','PENDING','PLAYED','SCREEN'),'wake')
     for slot,r in doc['Rows'].items():
         check(set(r)=={'Role','On','Before','After','Route','Done','Result','Turn'},'row_fields')
         n=COUNTS[r['Role']]
@@ -73,11 +75,19 @@ def summary(doc):
 
 
 class Screen:
-    serial=turn=miss=0
+    serial=turn=miss=wake=reply=0
     def show(self,doc):
         if self.serial==doc['Serial']:
             return
         self.serial=doc['Serial']
+        if doc['WakeCount']>self.wake and doc['Cue'] in ('PLAYED','SCREEN') and doc['State']!='BUSY_AUDIO':
+            self.wake=doc['WakeCount']
+            source='Enter' if doc['Trigger']=='BUTTON' else 'Имя'
+            cue='сигнал проигран' if doc['Cue']=='PLAYED' else 'без сигнала'
+            print(f"{source} · от начала ожидания {doc['ArmedMS']/1000:.1f} с · до открытия ввода {doc['InputMS']} мс · {cue}",flush=True)
+        if doc['ReplyCount']>self.reply:
+            self.reply=doc['ReplyCount']
+            print(f"Ожидание XiaoZhi после фразы · {doc['ReplyMS']/1000:.1f} с",flush=True)
         if doc['Missed']>self.miss and doc['Last'] not in ('','RESULT',doc['State']):
             print(STATES[doc['Last']])
         self.miss=doc['Missed']
@@ -195,8 +205,8 @@ if pidof maind >/dev/null && pidof quasar_launcher2 >/dev/null && [ ! -e "{SHM}/
             files=files_for_trial()
             prepare(files)
             run=secrets.token_hex(12)
-            print('Джейкоб · голосовые команды свету. Алиса остаётся включённой. После имени просьба передаётся в XiaoZhi.')
-            print('Сначала «Джейкоб», затем после сигнала «Включи свет в коридоре». Новая команда после сигнала или СЛУШАЮ.')
+            print('Джейкоб · House 2 · голосовые команды свету. Алиса остаётся включённой. После имени просьба передаётся в XiaoZhi.')
+            print('Сначала «Джейкоб», затем после сигнала «Выключи свет в коридоре». Новая команда после сигнала или СЛУШАЮ.')
             print('Один короткий сигнал после команды — подтверждение Яндекса. Двойной — смотрите результат в Termux.')
             print('После 30 секунд тишины снова ждёт имя. Выход — «Заверши разговор» или Ctrl+C. Q и Enter закрывают только экран.')
             print('ID='+run,flush=True)

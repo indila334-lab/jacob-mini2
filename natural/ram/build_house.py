@@ -61,7 +61,7 @@ def build(out):
     for path in [*NATURAL.glob('*.go'), NATURAL/'go.mod', NATURAL/'go.sum',
                  *[HERE/n for n in ('build_house.py','house.sh','house.in','phone.in','bindings.py','build.py')]]:
         items['source/natural/'+str(path.relative_to(NATURAL))]=path.read_bytes()
-    publish(out,'House',items,info)
+    publish(out,'House2',items,info)
 
 
 if __name__=='__main__':

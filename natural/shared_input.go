@@ -161,6 +161,7 @@ type sharedInput struct {
 	notify   func(string)
 	nextBeat time.Time
 	bell     bool
+	wakeOnly bool
 }
 
 func openShared(ctx context.Context, allowed func() bool, notify func(string)) (*sharedInput, error) {
@@ -278,7 +279,12 @@ func (s *sharedInput) ReadFrame(ctx context.Context) (frame, error) {
 	if !s.allowed() {
 		return frame{}, errMuted
 	}
-	boostVQE(&f)
+	// The local model already normalises a whole keyword window. A separate
+	// gain every 60 ms distorts the level relationship between syllables.
+	// Keep the command path exactly as in the first House release.
+	if !s.wakeOnly {
+		boostVQE(&f)
+	}
 	if time.Now().After(s.nextBeat) {
 		s.notify("PULSE")
 		s.nextBeat = time.Now().Add(3 * time.Second)
