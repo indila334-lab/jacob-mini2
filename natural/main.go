@@ -45,6 +45,7 @@ func atomicFile(path string, data []byte) error {
 }
 
 type progress struct {
+	talk                         bool
 	voice                        []string
 	limits, changes, ends, after int
 	check                        string
@@ -75,7 +76,7 @@ func (p *progress) notice(event string) {
 	if event == "PULSE" {
 		return
 	}
-	if event == "ARMED" {
+	if event == "ARMED" && !p.talk {
 		p.trigger, p.end, p.cue, p.delay, p.probe = "", "", "", "", ""
 		p.limits, p.changes, p.ends, p.after = 0, 0, 0, 0
 		p.check = ""
@@ -92,7 +93,7 @@ func (p *progress) notice(event string) {
 		return
 	}
 	switch event {
-	case "FRESH_QUESTION", "HEARD_ON", "HEARD_OFF", "HEARD_QUESTION", "HEARD_STOP", "HEARD_EXTRA", "HEARD_LAMP", "HEARD_VERB", "HEARD_OTHER",
+	case "TALK_WAIT_NAME", "TALK_STOP", "FRESH_QUESTION", "HEARD_ON", "HEARD_OFF", "HEARD_QUESTION", "HEARD_STOP", "HEARD_EXTRA", "HEARD_LAMP", "HEARD_VERB", "HEARD_OTHER",
 		"LIGHT_READ_ONLY", "LIGHT_FAST", "LIGHT_NEW_LINK", "LIGHT_CLARIFY", "STRIP_REPLY_MISMATCH", "RING_ON", "CUE_TAIL_HELD", "WAIT_CANCELLED", "SESSION_CHANGED", "WAIT_NEW_QUESTION", "CONTEXT_LIMIT_EXPLICIT", "NEW_SESSION_REPLIED",
 		"NAME", "NAME_SHIFTED", "BUTTON", "CUE_NOTES", "CUE_LED", "CUE_TERMINAL", "REINVITE",
 		"QUESTION", "ISOLATED_TICKS", "END_PAUSE", "END_FALLBACK", "END_BUTTON", "RECOGNIZED",
@@ -242,7 +243,10 @@ func execute(ctx context.Context, dir, run, release string, trial bool) int {
 	if cfg.Chandelier && (!trial || cfg.Home != nil || cfg.Probe != nil || cfg.QuickLight) {
 		return 2
 	}
-	p := &progress{dir: dir}
+	if cfg.Talk && (!trial || cfg.Home != nil || cfg.Probe != nil || cfg.QuickLight || cfg.Chandelier) {
+		return 2
+	}
+	p := &progress{dir: dir, talk: cfg.Talk}
 	d := device{dir: dir, notice: p.notice}
 	e := engine{
 		recoverLink: true,
@@ -265,6 +269,9 @@ func execute(ctx context.Context, dir, run, release string, trial bool) int {
 		if s := volume.control(c, text, p.notice); s != "" {
 			return s
 		}
+		if cfg.Talk {
+			return ""
+		}
 		return e.lightControl(c, home, text, cfg.QuickLight && trial)
 	}
 	e.wake = e.awaitName
@@ -275,7 +282,8 @@ func execute(ctx context.Context, dir, run, release string, trial bool) int {
 		}
 		return nil
 	}
-	e.checkFirst = trial && cfg.Probe == nil
+	e.talk = cfg.Talk
+	e.checkFirst = trial && cfg.Probe == nil && !cfg.Talk
 	e.configureChandelier(cfg)
 	if cfg.Probe != nil {
 		e.probe = &memoryProbe{cfg: *cfg.Probe}
@@ -293,7 +301,7 @@ func execute(ctx context.Context, dir, run, release string, trial bool) int {
 			p.notice("MUTED")
 			return 4
 		}
-		turns, err := e.conversation(ctx)
+		turns, err := e.runDialogues(ctx)
 		if ctx.Err() != nil {
 			return 5
 		}

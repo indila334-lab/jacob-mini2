@@ -1,0 +1,41 @@
+VOICE_PHASES.update({
+    'TALK_WAIT_NAME': 'Разговор окончен. Джейкоб остаётся на колонке и ждёт имя.',
+    'TALK_STOP': 'Выход из разговорного режима.',
+})
+
+
+def main():
+    os.umask(0o077)
+    parser = argparse.ArgumentParser(description='Джейкоб · разговор в RAM без управления светом')
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--resume', metavar='ID')
+    modes.add_argument('--rollback', metavar='ID')
+    args = parser.parse_args()
+    run = args.resume or args.rollback or secrets.token_hex(12)
+    tmp_root(run)
+    ssh = connection(None)
+    display = Display()
+    if args.rollback:
+        watch(ssh, run, None, display, True)
+        return
+    files = files_for_trial()
+    prepare(files)
+    if not args.resume:
+        owner = json.loads(config())
+        check(set(owner) == {'url','mac','uuid','token'}, 'voice_only')
+        secret = json.dumps(dict(owner, talk=True), separators=(',', ':')).encode()
+        check(len(secret) <= 8192, 'config_size')
+        print('TALK · разговор через XiaoZhi. Алиса на это время приостановлена, часть ламп может быть недоступна.')
+        print('Оставьте Termux открытым. При потере связи или аварии предусмотрен возврат Алисы.')
+        print('После сигнала говорите без имени. 30 секунд тишины или «Джейкоб, закончили» → снова ждёт имя.')
+        print('Для выхода скажите «Верни Алису» во время разговора или нажмите Ctrl+C.')
+        print('ID='+run+'  При потере связи — --resume '+run, flush=True)
+        stage(ssh, run, files)
+    try:
+        if not args.resume:
+            check(manage(ssh, run, 'trial', secret) == 'STARTED='+run, 'start')
+            del owner, secret
+        watch(ssh, run, files, display)
+    except KeyboardInterrupt:
+        print('Останавливаю Джейкоба. Жду возврата Алисы.', flush=True)
+        watch(ssh, run, files, display, True)

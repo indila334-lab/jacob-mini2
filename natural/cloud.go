@@ -18,6 +18,7 @@ import (
 )
 
 type credentials struct {
+	Talk                  bool `json:"talk"`
 	FreshChandelier       bool `json:"fresh_chandelier"`
 	Chandelier            bool `json:"chandelier"`
 	QuickLight            bool `json:"quick_light"`

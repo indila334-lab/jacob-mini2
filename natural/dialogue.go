@@ -38,6 +38,7 @@ type waitPad interface {
 }
 
 type engine struct {
+	talk            bool
 	chandelier      bool
 	freshChandelier bool
 	quickVerified   bool
@@ -377,6 +378,9 @@ func (e *engine) reply(ctx context.Context) (time.Time, error) {
 					} else {
 						e.notice("PROBE_OTHER")
 					}
+				}
+				if e.talk && returnStockCommand(ev.Text) {
+					return zero, errReturnStock
 				}
 				if finishCommand(ev.Text) {
 					return zero, errFinish
