@@ -1,8 +1,8 @@
 # Jacob · Mini 2
-> 🦁 **НОВЫЙ ЧАТ / НОВЫЙ АГЕНТ: начните с [START_HERE](docs/START_HERE.md) → [ЕДИНСТВЕННЫЙ ТЕКУЩИЙ СТАТУС](docs/CURRENT_STATE.md) → [ОБРАТНАЯ ХРОНОЛОГИЯ](docs/ACTIVITY_TIMELINE.md).** Для чистой установки R4diag используйте [единый сценарий Termux](recovery/README.md). 14 декабря на красной Mini 2 подтверждены [три хода R5](recovery/baselines/r5/receipt.json), возврат Алисы и проверка полного архива на телефоне. [🩵 Бирюзовый протокол](docs/TURQUOISE_BOUNDARIES.md) действует. Старые таблицы ниже — **архив**, не CURRENT и не новые команды.
 
+**Начните с [единственного текущего статуса](docs/CURRENT_STATE.md)** · [Правила продолжения](docs/START_HERE.md) · [Хронология](docs/ACTIVITY_TIMELINE.md) · [Проверка ограничений](docs/TURQUOISE_BOUNDARIES.md).
 
-> [Natural для отдельной пробы](natural/README.md) · [скачать ZIP](natural/termux/Jacob-Natural.zip). Физически подтверждена R5.
+[Рабочая ветка](https://github.com/indila334-lab/jacob-mini2/blob/mini2/jacob-switch-20261215/docs/CURRENT_STATE.md) содержит сборки и проверенные результаты. Таблицы ниже описывают историю проекта. Команду для колонки выбирайте только по актуальному статусу.
 
 **Экспериментальный независимый голосовой ассистент для Яндекс Станции Мини 2 на базе XiaoZhi AI.**
 
