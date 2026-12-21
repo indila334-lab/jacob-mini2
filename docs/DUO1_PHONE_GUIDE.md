@@ -59,6 +59,13 @@ SUMS
 
 ## 2. Скачайте именно Duo1 и проверьте файл
 
+### Что можно скачать
+
+- [Jacob-Duo1-RAM.zip](https://github.com/indila334-lab/jacob-mini2/blob/fe94ec50541c2783c60b5aad2b1cd1e9aca277f3/natural/termux/Jacob-Duo1-RAM.zip) — запускаемый пакет Duo1. Для скачивания и запуска нужны только публичный ZIP и ваша собственная локальная настройка.
+- [Jacob-House3-RAM.zip](https://github.com/indila334-lab/jacob-mini2/blob/75978c8c76a1bc95484caba72ecf34ad80a539a2/natural/termux/Jacob-House3-RAM.zip) — исходный архив версии, из которой получена сохранённая копия. Скачивание этого архива **не создаёт** уже подготовленную копию в Termux; проверьте наличие двух файлов по пункту 1.2. Не запускайте House 3 ради этой пробы.
+
+Ни один архив не должен содержать личные пароли, SSH-ключи или настройки XiaoZhi владельца. Вводите только свои данные и храните их локально. Полный номер проверенной прошивки и её проверка вынесены в [соседнюю инструкцию](MINI2_FIRMWARE_46.md).
+
 Откройте [Jacob-Duo1-RAM.zip](https://github.com/indila334-lab/jacob-mini2/blob/fe94ec50541c2783c60b5aad2b1cd1e9aca277f3/natural/termux/Jacob-Duo1-RAM.zip), нажмите **Download raw file** и поместите файл в домашнюю папку Termux под именем `Jacob-Duo1-RAM.zip` (в командах `~/` означает эту папку). Не распаковывайте ZIP: Python запускает его напрямую.
 
 В Termux выполните:
