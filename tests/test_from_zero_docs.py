@@ -11,6 +11,7 @@ GUIDES = [
     "docs/MINI2_46_SUCCESSFUL_RECOVERY_2026-11-30.md",
     "docs/DUO1_PHONE_GUIDE.md",
     "docs/DUO1_KEEP.md",
+    "docs/DUO1_SOUND_AND_VOICE.md",
 ]
 
 
@@ -41,6 +42,18 @@ class InstallGuides(unittest.TestCase):
         self.assertNotIn("verify=False", source)
         self.assertNotIn("StrictHostKeyChecking=no",
                          (ROOT / "docs/SSH_FROM_PC_TO_TERMUX.md").read_text())
+
+    def test_voice_and_cue_have_distinct_owners(self):
+        ru = (ROOT / "README.md").read_text()
+        en = (ROOT / "README_EN.md").read_text()
+        cue = (ROOT / "docs/DUO1_SOUND_AND_VOICE.md").read_text()
+        install = (ROOT / "docs/INSTALL_FROM_ZERO.md").read_text()
+        self.assertIn("голос ответа выбирается в XiaoZhi", ru)
+        self.assertIn("reply voice is selected in XiaoZhi", en)
+        self.assertIn("DUO1_SOUND_AND_VOICE.md", install)
+        for marker in ("XiaoZhi Console", "265 мс", "158 мс", "600 мс",
+                       "BUSY_AUDIO", "Write()/Drain()", "natural/chime.go"):
+            self.assertIn(marker, cue)
 
     def test_code_fences_balanced(self):
         for name in GUIDES:
