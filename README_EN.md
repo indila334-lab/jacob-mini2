@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/jacob-duo-result-en.svg" alt="Two assistants, one red Mini 2: Alice controls the smart home and Jacob, powered by XiaoZhi AI, handles voice conversations" width="1000">
+  <img src="https://github.com/user-attachments/assets/e74e0700-6ff3-4595-85c4-0dc1dad8b828" alt="Two assistants, one red Mini 2: Alice controls the smart home and Jacob, powered by XiaoZhi AI, handles voice conversations" width="1000">
 </p>
 
 <p align="center">
