@@ -110,6 +110,10 @@ def command(mode):
 def main():
     a.require(len(sys.argv) == 2, 'MODE')
     out = a.remote(command(sys.argv[1])).decode('ascii').strip()
+    # disable.sh prints one bare line during both the veto test and opt-out.
+    # Do not mistake its test acknowledgement for the final permission.
+    if out.startswith("NEXT_START_DISABLED\n"):
+        out = out.split("\n", 1)[1]
     a.require(a.re.fullmatch(r'(?:[A-Z_]+=[A-Z0-9_]+\n)*BOOT=(?:UNREGISTERED|DISABLED|BLOCKED|ENABLED|NEXT_BOOT)',out), 'STATUS')
     print(out)
 

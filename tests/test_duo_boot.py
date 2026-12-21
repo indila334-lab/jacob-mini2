@@ -68,3 +68,15 @@ class Registration(unittest.TestCase):
             self.cmd('enable')
         self.assertFalse(self.entry.exists())
         self.assertTrue((self.sim.dest/'DISABLED').exists())
+
+    def test_phone_report(self):
+        import io
+        from contextlib import redirect_stdout
+        from unittest.mock import patch
+        for mode, expected in (('--enable','NEXT_BOOT'),('--status','NEXT_BOOT'),('--disable','BLOCKED')):
+            report = self.cmd(mode[2:])
+            buf = io.StringIO()
+            with patch.object(a,'remote',return_value=report), patch('sys.argv',['boot',mode]), redirect_stdout(buf):
+                boot.main()
+            self.assertEqual(buf.getvalue().splitlines()[-1], 'BOOT='+expected)
+            self.assertNotIn('NEXT_START_DISABLED',buf.getvalue())
