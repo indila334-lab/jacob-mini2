@@ -5,7 +5,7 @@
 **What you get:** Alice controls the smart home and Jacob, powered by XiaoZhi, handles voice conversations on the same speaker. This is **Duo1**. It does not hand smart-home control over to Jacob.
 
 > [!IMPORTANT]
-> **This guide covers launching Duo1 after preparing a Mini 2.** A new speaker first needs the compatible [.46 firmware](MINI2_46_SUCCESSFUL_RECOVERY_2026-11-30.md) and your own administrative SSH access from the phone; this guide does not establish SSH access. If Termux is empty, step 1.3 assembles the required phone files. Other firmware versions have not been tested with Duo1.
+> **This guide covers launching Duo1 after preparation.** For a new Mini 2, follow the [complete setup path](INSTALL_FROM_ZERO.md), including [key-only SSH from your phone](SSH_FROM_PC_TO_TERMUX.md) and [first-time XiaoZhi binding](XIAOZHI_FIRST_BIND.md) (these onboarding steps are in Russian). An empty Termux can download the application files using step 1.3. Other firmware versions have not been tested with Duo1.
 
 **No XiaoZhi cube is required.** Jacob runs on the Mini 2 and connects directly to a separate agent. Alice handles home controls and music. If Jacob already responds, go to [the listening test](#check). For a clean phone, read the prerequisites then go to [quick setup](#termux).
 
