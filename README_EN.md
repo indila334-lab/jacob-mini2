@@ -8,15 +8,14 @@
   <img src="https://github.com/user-attachments/assets/e74e0700-6ff3-4595-85c4-0dc1dad8b828" alt="Two assistants, one red Mini 2: Alice controls the smart home and Jacob, powered by XiaoZhi AI, handles voice conversations" width="1000">
 </p>
 
-## 🌸 Run Alice and Jacob together
+## 🌸 Two Mini 2 guides
 
-**[Open the step-by-step Termux guide →](docs/DUO1_PHONE_GUIDE_EN.md)**
+| ① Alice + Jacob | ② Firmware .46 |
+| :--- | :--- |
+| **[Run Duo1 from your phone →](docs/DUO1_PHONE_GUIDE_EN.md)** | **[Check firmware .46 →](docs/MINI2_FIRMWARE_46_EN.md)** |
+| What you need, where to download the kit, the Termux commands, and how to verify both assistants. | The version we tested, how to check yours, and why a factory reset does not install .46. |
 
-1. Check that your Mini 2 is already prepared, Alice is working, and the required kit is on your phone.
-2. Download and verify **Duo1**, prepare it on your phone, and start the RAM trial.
-3. Ask Jacob a question, ask Alice to turn on a light, and check that Jacob can still answer after closing Termux.
-
-**What you get:** Alice controls the smart home and Jacob handles conversations through XiaoZhi. The guide covers checking both assistants and ending the trial. It is not a factory-stock installation guide.
+**What you get:** Alice controls the smart home and Jacob handles conversations through XiaoZhi. The trial assumes an already prepared Mini 2, not a factory-stock speaker.
 
 <p align="center">
   <strong>One red speaker. Two independent assistants. Two different roles.</strong>
