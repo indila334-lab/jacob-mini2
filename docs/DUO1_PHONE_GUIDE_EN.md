@@ -7,17 +7,55 @@
 > [!IMPORTANT]
 > This guide assumes an **already prepared** Mini 2 and a saved working kit on the phone. It is not a standalone installer for a factory-stock speaker or a clean Termux setup. Do not change firmware or access settings to try these steps.
 
-## 1. Check the prerequisites
+## 1. What must already be in place
 
-| You need | Why |
+### 1.1. On the speaker: what “already prepared” means
+
+1. **Exact version:** Yandex Station Mini 2 running firmware `0.369.1.46.4778262943.20261013.299`. The launcher checks the whole version string. Other versions have not been verified.
+2. **Stock Alice works:** she responds and switches a light before Jacob starts. The stock audio and Alice processes (`maind` and `quasar_launcher2`) are already running. The mic is unmuted and the speaker plays Alice's response.
+3. **Existing administrative SSH connection from this phone:** Termux can already connect to your speaker using your own key, with host-key verification. This guide uses that connection; it does not create access or change access settings.
+4. **No competing Jacob trial is holding the audio input.** If Duo1 already answers, do not start a second copy. Go to step 4.
+5. **Working temporary storage:** `/dev/shm` is already an executable `tmpfs`. This build needs at least **9,572 KiB** free there and **25,572 KiB** of available RAM. The launcher checks both. The trial does **not** require writing to the system partition, a persistent install or autostart.
+6. **The speaker is online and can reach XiaoZhi.** Termux prepares and starts the kit; Jacob handles the conversation on the speaker.
+
+### 1.2. On the phone: what a “saved House 3 copy” means
+
+You need **Android, Termux, Python 3** and a working **XiaoZhi client configuration of your own**. The client configuration is separate from the kit. Do not post it in GitHub, chats or logs.
+
+The **House 3 copy** is not a downloaded ZIP, a log archive or a previous session in the speaker's RAM. It is the local kit saved by the earlier launcher in Termux. Duo1 uses it as a base for phone-side assembly. **House 3 does not need to be running on the speaker.**
+
+Exact location for this version; each indentation below is a subdirectory:
+
+```text
+~/jacob-working/natural/ram/kits/
+  320a3c5668a6faff8cdc3bb2e7ff4daa59eb494ffec6321c09c3a9eb75642f30/
+    0375b1756987ca4a14fd06a67ea80e12b8f50f434306c7397ca1a60ce1586ee6/
+```
+
+Use the [House 3 base manifest](https://github.com/indila334-lab/jacob-mini2/blob/75978c8c76a1bc95484caba72ecf34ad80a539a2/natural/house3-ram-release.json):
+
+| Saved kit file | Purpose |
 | --- | --- |
-| Yandex Station Mini 2 running `0.369.1.46.4778262943.20261013.299` | This is the exact version tested with Duo1. Other versions have not been verified. |
-| Alice already working | Check that Alice responds and controls a light before starting. Keep Alice running. |
-| Android with Termux and Python 3, plus an existing admin-configured connection to your own speaker | The phone prepares and starts the kit. The connection must already work. No PC or Codex is needed for this route. |
-| A verified House 3 copy **already in the project's Termux storage** | Duo1 is a small update package. It uses and verifies the local program and audio player. Downloading the House 3 ZIP to Downloads is not enough. See the [required base manifest](https://github.com/indila334-lab/jacob-mini2/blob/75978c8c76a1bc95484caba72ecf34ad80a539a2/natural/house3-ram-release.json). |
-| Your working XiaoZhi configuration on the phone and an internet connection | Duo1 uses the XiaoZhi cloud for conversations. Keep your own credentials and backups out of GitHub. |
+| `agent` · 8,716,412 bytes | **Required.** Duo1 verifies the original House 3 binary and applies the binary difference on the phone. |
+| `pcm-output-armhf` · 875,164 bytes | **Required.** Duo1 reuses this speech player unchanged and verifies its checksum. |
+| `house.sh` · 4,045 bytes | House 3 controller. Part of the old copy; Duo1 supplies its own controller in the ZIP. |
+| `SHA256SUMS` · 230 bytes | Speaker file inventory. Duo1 generates its own. |
+| `install.py` | Saved House 3 launcher. Duo1 does not run it again. |
+| `PHONE.sha256` | Phone-copy inventory. Duo1 separately checks the two files it reuses. |
 
-If any prerequisite is missing, stop there. This guide does not ask you to change the firmware, delete files or run old experiments. If **Duo1 is already running**, skip to step 4 rather than starting another copy.
+**Verify the two required files** (read-only; it sends nothing to the speaker):
+
+```sh
+base="$HOME/jacob-working/natural/ram/kits"
+release="320a3c5668a6faff8cdc3bb2e7ff4daa59eb494ffec6321c09c3a9eb75642f30"
+installer="0375b1756987ca4a14fd06a67ea80e12b8f50f434306c7397ca1a60ce1586ee6"
+cd "$base/$release/$installer" && sha256sum -c <<'SUMS'
+5abeffe56adc339d184794b96537acfe40893030b2849f103098cf5cfa8e0dd7  agent
+0948f9ffda5ca75d44a4d9a4ce410abdbe6f68653a20dab750f38da12a30267c  pcm-output-armhf
+SUMS
+```
+
+Expect `agent: OK` and `pcm-output-armhf: OK`. If the directory or files are missing, or a checksum differs, do not proceed. The Duo1 ZIP cannot build the missing base from scratch; a ZIP in Downloads is not a substitute.
 
 ## 2. Download and verify Duo1
 
