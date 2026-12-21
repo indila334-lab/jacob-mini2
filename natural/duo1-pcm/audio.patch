@@ -1,0 +1,379 @@
+--- a/natural/duo.go
++++ b/natural/duo.go
+@@ -110,10 +110,10 @@
+ 	}
+ 	out, err := open(p.ctx)
+ 	if err != nil {
+-		p.stage = "OPEN"
++		p.stage = stageOf(err, "OPEN")
+ 		return err
+ 	}
+-	defer out.Abort()
++	defer func() { p.stage = finishOutput(out, p.stage) }()
+ 	written := 0
+ 	b := prefix
+ 	for {
+--- a/natural/house_main.go
++++ b/natural/house_main.go
+@@ -14,6 +14,7 @@
+ // Bounded, anonymous evidence. Latest result in each of the ten slots is
+ // independent, so a failed repeat cannot borrow a previous success.
+ type houseState struct {
++	CuePCM                          string `json:",omitempty"`
+ 	Run, Release, State, Last       string
+ 	Audio                           *duoStats `json:",omitempty"`
+ 	IssueAudio                      *duoStats `json:",omitempty"`
+@@ -58,6 +59,7 @@
+ 		s.armedAt = time.Time{}
+ 		s.InputMS = 0
+ 		s.Cue = "PENDING"
++		s.CuePCM = ""
+ 		status = "AWAKE"
+ 	case "LISTENING":
+ 		if !s.triggeredAt.IsZero() {
+@@ -278,28 +280,27 @@
+ 	return "STOPPED"
+ }
+ 
+-// Both the cue and normal answers yield to existing playback. No mixer,
+-// LEDs, system settings, or stock services are changed.
+-func houseOutputReady() bool {
+-	b, err := os.ReadFile("/proc/asound/card0/pcm0p/sub0/status")
+-	return err == nil && strings.TrimSpace(string(b)) == "closed" && unmuted()
+-}
+-func houseCue(ctx context.Context, d device, first, success bool) bool {
+-	if !houseOutputReady() {
+-		return false
+-	}
++func houseCue(ctx context.Context, first, success bool, open func(context.Context) (player, string, error)) (bool, string) {
+ 	c, cancel := context.WithTimeout(ctx, 2*time.Second)
+ 	defer cancel()
+-	p, err := d.openPlayer(c)
++	p, state, err := open(c)
+ 	if err != nil {
+-		return false
+-	}
+-	defer p.Abort()
++		return false, "PCM_" + stageOf(err, "SPAWN")
++	}
+ 	data := invitation(first)
+ 	if !first && !success {
+ 		data = append(append(data, make([]byte, 48*4*75)...), data...)
+ 	}
+-	return p.Write(data) == nil && p.Drain() == nil
++	stage := ""
++	if p.Write(data) != nil {
++		stage = "WRITE"
++	} else if p.Drain() != nil {
++		stage = "DRAIN"
++	}
++	if why := finishOutput(p, stage); why != "" {
++		return false, "PCM_" + why
++	}
++	return true, state + "_OK"
+ }
+ 
+ func houseAgent(parent context.Context, dir, run, release string, duo bool) int {
+@@ -332,12 +333,8 @@
+ 	}
+ 	e := &engine{allowed: allowed, notice: s.notify, connect: func(c context.Context) (link, error) { return dial(c, cfg) }}
+ 	d := device{dir: dir, notice: s.notify}
+-	e.speaker = func(c context.Context) (player, error) {
+-		if !allowed() || !houseOutputReady() {
+-			return nil, errPlayback
+-		}
+-		return d.openPlayer(c)
+-	}
++	openOutput := func(c context.Context) (player, string, error) { return d.houseOutput(c, duo, allowed) }
++	e.speaker = func(c context.Context) (player, error) { p, _, err := openOutput(c); return p, err }
+ 	if duo {
+ 		direct := e.speaker
+ 		e.speaker = func(c context.Context) (player, error) { return &duoMeasured{newDuoOutput(c, direct), s.Audio}, nil }
+@@ -392,7 +389,11 @@
+ 		return in, nil
+ 	}
+ 	runLoop := houseLoop{state: s, e: e, api: api, bell: func(c context.Context, first, ok bool) bool {
+-		played = houseCue(c, d, first, ok)
++		var detail string
++		played, detail = houseCue(c, first, ok, openOutput)
++		if duo && first {
++			s.CuePCM = detail
++		}
+ 		return played
+ 	}}
+ 	s.notify("LOCAL_START")
+--- a/natural/hardware.go
++++ b/natural/hardware.go
+@@ -221,6 +221,7 @@
+ }
+ 
+ type speaker struct {
++	diag    *pcmDiagnostic
+ 	cmd     *exec.Cmd
+ 	input   *os.File
+ 	receipt *os.File
+@@ -243,12 +244,14 @@
+ 	defer out.Close()
+ 	cmd.Stdin = in
+ 	cmd.Stdout = out
++	diag := new(pcmDiagnostic)
++	cmd.Stderr = diag
+ 	if e = cmd.Start(); e != nil {
+ 		write.Close()
+ 		receipt.Close()
+ 		return nil, e
+ 	}
+-	return &speaker{cmd: cmd, input: write, receipt: receipt}, nil
++	return &speaker{cmd: cmd, input: write, receipt: receipt, diag: diag}, nil
+ }
+ func (p *speaker) Write(b []byte) error {
+ 	if err := p.input.SetWriteDeadline(time.Now().Add(5 * time.Second)); err != nil {
+--- /dev/null
++++ b/natural/pcm_share.go
+@@ -0,0 +1,138 @@
++package main
++
++import (
++	"context"
++	"os"
++	"strconv"
++	"strings"
++)
++
++// /proc describes the hardware slave, not whether ALSA default (dmix)
++// will accept a client. Only admit an idle prepared slave for Duo.
++func outputPolicy(data []byte, shared bool) (string, bool) {
++	text := strings.TrimSpace(string(data))
++	if text == "closed" {
++		return "CLOSED", true
++	}
++	lines := strings.Split(text, "\n")
++	fields := strings.Fields(lines[0])
++	if len(fields) != 2 || fields[0] != "state:" {
++		return "UNKNOWN", false
++	}
++	if fields[1] == "RUNNING" {
++		return "RUNNING", false
++	}
++	if fields[1] != "PREPARED" || !shared {
++		return "UNKNOWN", false
++	}
++	seen := map[string]uint64{}
++	for _, line := range lines[1:] {
++		key, val, ok := strings.Cut(line, ":")
++		key = strings.TrimSpace(key)
++		switch key {
++		case "state":
++			return "UNKNOWN", false
++		case "delay", "hw_ptr", "appl_ptr":
++			n, err := strconv.ParseUint(strings.TrimSpace(val), 10, 64)
++			_, dup := seen[key]
++			if !ok || err != nil || dup {
++				return "UNKNOWN", false
++			}
++			seen[key] = n
++		}
++	}
++	delay, hasDelay := seen["delay"]
++	hw, h := seen["hw_ptr"]
++	app, a := seen["appl_ptr"]
++	if !hasDelay || h != a {
++		return "UNKNOWN", false
++	}
++	if delay != 0 || hw != app {
++		return "QUEUED", false
++	}
++	return "PREPARED", true
++}
++
++type outputFault string
++
++func (e outputFault) Error() string { return string(e) }
++func (e outputFault) Unwrap() error { return errPlayback }
++func stageOf(err error, fallback string) string {
++	if v, ok := err.(outputFault); ok {
++		return string(v)
++	}
++	return fallback
++}
++
++func checkedOutput(ctx context.Context, data []byte, shared bool, allowed func() bool, open func(context.Context) (player, error)) (player, string, error) {
++	state, ok := outputPolicy(data, shared)
++	if !ok {
++		return nil, state, outputFault("CHECK_" + state)
++	}
++	if ctx.Err() != nil || !allowed() {
++		return nil, state, outputFault("CHECK_STOP")
++	}
++	p, err := open(ctx)
++	if err != nil {
++		return nil, state, outputFault("SPAWN")
++	}
++	return p, state, nil
++}
++func (d device) houseOutput(ctx context.Context, shared bool, allowed func() bool) (player, string, error) {
++	b, err := os.ReadFile("/proc/asound/card0/pcm0p/sub0/status")
++	if err != nil {
++		return nil, "", outputFault("CHECK_READ")
++	}
++	return checkedOutput(ctx, b, shared, allowed, d.openPlayer)
++}
++
++// Keep just the fixed R4 marker. Never export arbitrary ALSA text.
++// cmd.Wait joins the stderr pump before the main goroutine reads stage.
++type pcmDiagnostic struct {
++	partial string
++	stage   string
++}
++
++func (m *pcmDiagnostic) Write(data []byte) (int, error) {
++	for _, c := range data {
++		if m.stage != "" {
++			break
++		}
++		if c != '\n' {
++			if len(m.partial) < 160 {
++				m.partial += string(c)
++			}
++			continue
++		}
++		line := m.partial
++		m.partial = ""
++		const prefix = "R4_PLAYBACK_FAILURE_STAGE="
++		if !strings.HasPrefix(line, prefix) {
++			continue
++		}
++		parts := strings.Fields(line[len(prefix):])
++		if len(parts) != 3 || !strings.HasPrefix(parts[1], "RC=") || !strings.HasPrefix(parts[2], "FRAMES_ACCEPTED=") {
++			continue
++		}
++		rc, err := strconv.ParseInt(parts[1][3:], 10, 32)
++		if err != nil {
++			continue
++		}
++		switch parts[0] {
++		case "open", "params", "write", "drain", "close":
++			m.stage = "ALSA_" + strings.ToUpper(parts[0]) + "_" + strconv.FormatInt(rc, 10)
++		case "prebuffer", "input":
++			m.stage = "HELPER_" + strings.ToUpper(parts[0])
++		}
++	}
++	return len(data), nil
++}
++func finishOutput(p player, stage string) string {
++	p.Abort()
++	if stage != "" {
++		if sp, ok := p.(*speaker); ok && sp.diag != nil && sp.diag.stage != "" {
++			return sp.diag.stage
++		}
++	}
++	return stage
++}
+--- /dev/null
++++ b/natural/pcm_share_test.go
+@@ -0,0 +1,105 @@
++package main
++
++import (
++	"context"
++	"errors"
++	"fmt"
++	"os"
++	"path/filepath"
++	"testing"
++)
++
++const prepared = "state: PREPARED\nowner_pid: 2921\ndelay: 0\navail: 7680\nhw_ptr: 0\nappl_ptr: 0\n"
++
++func TestOutputPolicy(t *testing.T) {
++	for _, c := range []struct {
++		status string
++		accept bool
++		why    string
++	}{
++		{"closed\n", true, "CLOSED"}, {prepared, true, "PREPARED"}, {"state: RUNNING\ndelay: 0", false, "RUNNING"},
++		{"state: PREPARED\ndelay: 44", false, "QUEUED"}, {"state: PREPARED\ndelay: 0\nappl_ptr: 5\nhw_ptr: 0", false, "QUEUED"},
++		{"state: PREPARED", false, "UNKNOWN"}, {"state: XRUN", false, "UNKNOWN"}, {prepared + "state: RUNNING", false, "UNKNOWN"},
++		{"", false, "UNKNOWN"}, {prepared + "delay: 0", false, "UNKNOWN"},
++	} {
++		got, ok := outputPolicy([]byte(c.status), true)
++		if ok != c.accept || got != c.why {
++			t.Fatal(c, got, ok)
++		}
++		n := 0
++		_, _, err := checkedOutput(t.Context(), []byte(c.status), true, func() bool { return true }, func(context.Context) (player, error) { n++; return nil, errors.New("spawn") })
++		if !errors.Is(err, errPlayback) || (c.accept && (n != 1 || stageOf(err, "") != "SPAWN")) || (!c.accept && (n != 0 || stageOf(err, "") != "CHECK_"+got)) {
++			t.Fatal(n, err)
++		}
++	}
++	if _, ok := outputPolicy([]byte(prepared), false); ok {
++		t.Fatal("exclusive mode")
++	}
++	_, _, err := checkedOutput(t.Context(), []byte(prepared), true, func() bool { return false }, nil)
++	if stageOf(err, "") != "CHECK_STOP" {
++		t.Fatal(err)
++	}
++}
++func TestPCMDiag(t *testing.T) {
++	m := pcmDiagnostic{}
++	for _, s := range []string{"private line\nR4_PLAYBACK_FAILURE_STA", "GE=open RC=-16 FRAMES_ACCEPTED=0\nALSA playback: busy\n"} {
++		m.Write([]byte(s))
++	}
++	if m.stage != "ALSA_OPEN_-16" {
++		t.Fatal(m.stage)
++	}
++}
++
++// An optional host harness executes the exact ARM helper under qemu with
++// a libasound test double. No audio devices or speech data are involved.
++func TestPCMHelper(t *testing.T) {
++	root := os.Getenv("PCM_BENCH")
++	if root == "" {
++		t.Skip("set PCM_BENCH for ARM integration")
++	}
++	for _, c := range []struct{ name, status, flag, fail string }{
++		{"closed", "closed", "", ""}, {"idle", prepared, "", ""},
++		{"music", "state: RUNNING", "", "CHECK_RUNNING"}, {"open", prepared, "FAIL_OPEN", "ALSA_OPEN_-16"},
++		{"params", prepared, "FAIL_PARAMS", "ALSA_PARAMS_-22"}, {"write", prepared, "R4_MOCK_FAIL_WRITE", "ALSA_WRITE_-32"},
++		{"drain", prepared, "R4_MOCK_FAIL_DRAIN", "ALSA_DRAIN_-32"},
++	} {
++		t.Run(c.name, func(t *testing.T) {
++			d := device{dir: t.TempDir()}
++			flag := ""
++			if c.flag != "" {
++				flag = " -E " + c.flag + "=1"
++			}
++			script := fmt.Sprintf("#!/bin/sh\nexec '%s/qemu-arm' -L '%s' -E LD_LIBRARY_PATH='%s'%s '%s/player' \"$@\"\n", root, root, root, flag, root)
++			if err := os.WriteFile(filepath.Join(d.dir, "pcm-output-armhf"), []byte(script), 0700); err != nil {
++				t.Fatal(err)
++			}
++			attempts := 0
++			open := func(ctx context.Context) (player, string, error) {
++				return checkedOutput(ctx, []byte(c.status), true, func() bool { return true }, func(c context.Context) (player, error) { attempts++; return d.openPlayer(c) })
++			}
++			ok, detail := houseCue(t.Context(), true, true, open)
++			if ok != (c.fail == "") || (!ok && detail != "PCM_"+c.fail) {
++				t.Fatalf("cue %v %s", ok, detail)
++			}
++			var stats duoStats
++			p := duoMeasured{newDuoOutput(t.Context(), func(ctx context.Context) (player, error) { q, _, e := open(ctx); return q, e }), &stats}
++			for i := 0; i < 17; i++ {
++				if p.Write(make([]byte, pcmSecond*60/1000)) != nil {
++					break
++				}
++			}
++			err := p.Drain()
++			p.Abort()
++			t.Log(detail, p.stage, stats)
++			if (err == nil) != (c.fail == "") || p.stage != c.fail {
++				t.Fatal(err, p.stage)
++			}
++			if ok && stats.DrainedMS != 1020 || !ok && stats.DrainedMS != 0 {
++				t.Fatal(stats)
++			}
++			if c.name == "music" && attempts != 0 || c.name != "music" && attempts != 2 {
++				t.Fatal("attempts", attempts)
++			}
++		})
++	}
++}
