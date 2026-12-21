@@ -36,13 +36,13 @@
 | 🌸 Alice | 🩷 Jacob / XiaoZhi AI |
 | :--- | :--- |
 | Lights and smart-home control | Open-ended voice conversations |
-| Native music and commands | Responds to its own name, «Джейкоб» (Jacob), with its own voice |
+| Native music and commands | Responds to «Джейкоб» (Jacob); **the reply voice is selected in XiaoZhi** |
 | Original speaker functions | Multi-turn dialogue |
 
 ### What we have achieved
 
 - 🩷 **Coexistence:** the owner confirmed that she can talk to Jacob while Alice remains available.
-- 🩷 **Live voice dialogue:** Duo1 delivered ten responses, with 56.10 seconds of received and played audio recorded in the test report.
+- 🩷 **Live voice dialogue:** Duo1 delivered ten responses, with 56.10 seconds of received and played audio recorded in the test report. The spoken reply voice is selected in **XiaoZhi Console → Configure**; the [short readiness chime](docs/DUO1_SOUND_AND_VOICE.md) is generated locally by Jacob (guide in Russian).
 - 🩷 **Independent wake name “Jacob”:** a small locally trained speech classifier is embedded in the Mini 2 client. Duo1 already recognizes this name without any wake-name setting in the XiaoZhi Console, and Alice keeps her own name. [Training and tests (Russian)](https://github.com/indila334-lab/jacob-mini2/blob/75978c8c76a1bc95484caba72ecf34ad80a539a2/natural/wake/README.md). The owner reports consistent responses in daily use; that is an observation, not a new benchmark.
 - 🩷 **No need to keep Termux open:** the running instance continued working after the app was closed.
 - 🩷 **Persistent storage:** the Duo1 bundle has been saved and verified using SHA-256 without stopping the running instance.
