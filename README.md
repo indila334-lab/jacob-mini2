@@ -1,6 +1,10 @@
 # Jacob · Mini 2 🩷
 
 <p align="center">
+  <strong>🇷🇺 Русский</strong> | <a href="README_EN.md">🇬🇧 English</a>
+</p>
+
+<p align="center">
   <img src="docs/assets/jacob-duo-result.svg" alt="Два ассистента, одна красная Mini 2: Алиса управляет домом, Jacob на базе XiaoZhi AI ведёт голосовые беседы" width="1000">
 </p>
 
