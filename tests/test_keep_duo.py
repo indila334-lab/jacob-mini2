@@ -216,3 +216,55 @@ class Stage(Keep):
         with patch.object(a,'remote',return_value=b'tar\n'), self.assertRaisesRegex(SystemExit,'MISSING_tar'):
             stage_app.stage((self.run_id,'ROOT=RW UBIFS\nHOOK=ABSENT\nDEST=NEW\nFREE_KIB=11476',self.files,a.config()))
         self.assertFalse(self.dest.exists())
+
+    def test_future_failure_paths(self):
+        self.stage()
+        (self.dest/'ENABLED').write_text(self.rel)
+        # Model a fresh system without capture ownership. Replace sleeps only
+        # inside the test and verify bounded waiting, not a spin on the device.
+        worker=(self.dest/'restore.sh').read_text().replace(str(self.lock),str(self.root/'fixture-lock'))
+        cmd='set -- worker\nsleep(){ :; }\npidof(){ return 1; }\n'+worker
+        with self.assertRaisesRegex(SystemExit,'DEVICE_62'):
+            self.execute(cmd)
+        cmd='set -- worker\npidof(){ [ "$1" != agent ]; }\n'+worker
+        self.free=1000
+        with self.assertRaisesRegex(SystemExit,'DEVICE_63'):
+            self.execute(cmd)
+        self.free=110000
+        (self.root/'system/vendor/quasar/version_full').write_text('test-only')
+        with self.assertRaisesRegex(SystemExit,'DEVICE_52'):
+            self.execute(cmd)
+        self.assertEqual(len(list((self.root/'dev/shm').glob('jacob-ram.*'))),1)
+
+
+class Adapter(unittest.TestCase):
+    def test_adapter_and_disable(self):
+        folder=Path('natural/keep')
+        body=stage_app.runner()
+        expected=a.digest(body)
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)/'duo'
+            root.mkdir(mode=0o700)
+            stub=b'#!/bin/sh\n[ "$1" = start ] || exit 7\necho attempted > trace\nexit 9\n'
+            (root/'restore.sh').write_bytes(stub)
+            def run(tool,translate=True):
+                src=(folder/tool).read_text()
+                self.assertIn(expected,src)
+                src=src.replace('/jacob-duo1',str(root)).replace("------ 0'", "------ "+str(os.getuid())+"'")
+                if translate:
+                    src=src.replace(expected,a.digest(stub))
+                return subprocess.check_output(['sh','-c',src,'sh','start'])
+            run('dispatch.sh')
+            self.assertFalse((root/'trace').exists())
+            (root/'ENABLED').touch()
+            run('dispatch.sh',False)
+            self.assertFalse((root/'trace').exists())
+            run('dispatch.sh')
+            self.assertTrue((root/'trace').exists())
+            stamp=(root/'trace').stat().st_mtime_ns
+            for _ in range(2):
+                self.assertEqual(run('disable.sh'),b'NEXT_START_DISABLED\n')
+                run('dispatch.sh')
+                self.assertEqual((root/'trace').stat().st_mtime_ns,stamp)
+            self.assertTrue((root/'ENABLED').exists())
+            self.assertTrue((root/'DISABLED').exists())
