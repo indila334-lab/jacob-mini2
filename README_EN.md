@@ -12,10 +12,10 @@
 
 | ① Alice + Jacob | ② Firmware .46 |
 | :--- | :--- |
-| **[Run Duo1 from your phone →](docs/DUO1_PHONE_GUIDE_EN.md)** | **[How we recovered .46 (Russian) →](docs/MINI2_46_SUCCESSFUL_RECOVERY_2026-11-30.md)** · [Check version (English)](docs/MINI2_FIRMWARE_46_EN.md) |
-| What you need, where to download the kit, the Termux commands, and how to verify both assistants. | Verified successful PC/router procedure, with commands and source references (Russian), plus an English version check. |
+| **[Setup from scratch (Russian) →](docs/INSTALL_FROM_ZERO.md)** · [Quick Duo1 guide (English)](docs/DUO1_PHONE_GUIDE_EN.md) | **[How we recovered .46 (Russian) →](docs/MINI2_46_SUCCESSFUL_RECOVERY_2026-11-30.md)** · [Check version (English)](docs/MINI2_FIRMWARE_46_EN.md) |
+| Complete sequence for a new Mini 2: firmware, SSH, XiaoZhi account binding, Duo1, and persistent setup (Russian). | Verified successful PC/router procedure, with commands and source references (Russian), plus an English version check. |
 
-**What you get:** Alice controls the smart home and Jacob handles conversations through XiaoZhi. The two guides below cover preparation and Duo1 launch on Mini 2.
+**What you get:** Alice controls the smart home and Jacob handles conversations through XiaoZhi. Start with the [complete setup path (Russian)](docs/INSTALL_FROM_ZERO.md) or the [Duo1 guide (English)](docs/DUO1_PHONE_GUIDE_EN.md).
 
 **Do I need a XiaoZhi cube?** No. The client runs on the Mini 2. You need [a prepared speaker and your own access](docs/DUO1_PHONE_GUIDE_EN.md#1-what-must-already-be-in-place) and a bound XiaoZhi client. [Fresh Termux setup](docs/DUO1_PHONE_GUIDE_EN.md#termux) downloads the software including the [player](duo1/README.md). [Persistent storage and autostart](docs/DUO1_KEEP_EN.md) are separate steps.
 
