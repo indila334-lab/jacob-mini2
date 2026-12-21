@@ -1,5 +1,7 @@
 # Jacob · Mini 2
 
+[Установка Duo1 на подготовленную Mini 2 с пустого Termux](https://github.com/indila334-lab/jacob-mini2/blob/main/docs/DUO1_PHONE_GUIDE.md) · [Проигрыватель и исходник](https://github.com/indila334-lab/jacob-mini2/tree/main/duo1)
+
 **Начните с [единственного текущего статуса](docs/CURRENT_STATE.md)** · [Правила продолжения](docs/START_HERE.md) · [Хронология](docs/ACTIVITY_TIMELINE.md) · [Проверка ограничений](docs/TURQUOISE_BOUNDARIES.md).
 
 [Рабочая ветка](https://github.com/indila334-lab/jacob-mini2/blob/mini2/jacob-switch-20261215/docs/CURRENT_STATE.md) содержит сборки и проверенные результаты. Таблицы ниже описывают историю проекта. Команду для колонки выбирайте только по актуальному статусу.
