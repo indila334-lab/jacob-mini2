@@ -9,3 +9,10 @@ client.json
 *.pcm
 build/
 dist/
+# Duo1 owner files
+xiaozhi_test.json
+xiaozhi_response.json
+alice-mini2-phone*
+jacob-working/
+jacob-r4diag/
+known_hosts

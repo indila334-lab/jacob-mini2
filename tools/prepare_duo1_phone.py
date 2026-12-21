@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Recreate only the verified House 3 phone cache. Never contacts the speaker."""
+"""Prepare Duo1 on the phone. Never contacts the speaker or executes downloaded files."""
 import argparse
 import ast
 import base64
@@ -33,6 +33,10 @@ def manifest(items):
 
 def read_base(path):
     raw = verified(path.read_bytes(), ARCHIVE, path.name)
+    return unpack(raw)
+
+
+def unpack(raw):
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
         installer = verified(archive.read('__main__.py'), INSTALLER, 'House 3 installer')
     package = next(n.value for n in ast.parse(installer.decode()).body
@@ -76,23 +80,133 @@ def publish(parts):
             f.chmod(0o400)
         stage.rename(dest)
 
+# All network reads point at immutable public Git commits. Never send local files.
+REPO = 'https://raw.githubusercontent.com/indila334-lab/jacob-mini2/'
+BASE = ('75978c8c76a1bc95484caba72ecf34ad80a539a2/natural/termux/Jacob-House3-RAM.zip', ARCHIVE)
+PLAYER = ('7263572fb73c726a543a79ada64a4c512a6c2ae2/duo1/pcm-output-armhf', PINS['pcm-output-armhf'])
+DUO = ('fe94ec50541c2783c60b5aad2b1cd1e9aca277f3/natural/termux/Jacob-Duo1-RAM.zip',
+       'b690bd9bd5e954fcbcd60af42d98ff54e24fd27bd2821f599e7a3ab2dab489bd')
+KEEP = ('755c3196b30a90c6a31f067b85a7a1e1ced46036/natural/termux/Jacob-Keep1b.zip',
+        'a0f0f33ccd5e6f8c7062d25bfe283b2cf2d4f3355d5e272b3abbc057e5f3cca5')
+BOOT = ('d40bcb5b9def70c66a751ceef9fd5f6879b79ba2/natural/termux/Jacob-DuoBoot.zip',
+        'c3dd049317790c56a6be166c4ba064161df7bcfd8b768693c2995436e10152ca')
+
+
+def fetch(component, save=False):
+    from urllib.request import urlopen
+    rel, pin = component
+    dest = Path.home() / Path(rel).name
+    if save and (dest.exists() or dest.is_symlink()):
+        if dest.is_symlink() or not dest.is_file():
+            raise ValueError(f'unsafe destination: {dest.name}')
+        return verified(dest.read_bytes(), pin, dest.name)
+    with urlopen(REPO + rel, timeout=90) as response:
+        data = verified(response.read(12 * 1024 * 1024), pin, dest.name)
+    if save:
+        with dest.open('xb') as f:
+            f.write(data)
+        verified(dest.read_bytes(), pin, dest.name)
+    return data
+
+
+def configure():
+    # Offline only. Reject the getpass fallback that would echo input.
+    import getpass
+    import json
+    from urllib.parse import urlsplit
+    import warnings
+    first = Path.home() / 'xiaozhi_test.json'
+    second = Path.home() / 'xiaozhi_response.json'
+    if any(p.exists() or p.is_symlink() for p in (first, second)):
+        raise ValueError('existing XiaoZhi file, left unchanged')
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', getpass.GetPassWarning)
+        try:
+            mac, uuid, url, token = (getpass.getpass(label + ' (hidden): ').strip()
+                                     for label in ('MAC', 'UUID', 'WebSocket URL', 'Token'))
+        except (getpass.GetPassWarning, EOFError):
+            raise ValueError('private interactive terminal required') from None
+    try:
+        addr = urlsplit(url)
+        ok = (addr.scheme == 'wss' and addr.hostname and addr.username is None
+              and addr.password is None and not any(c.isspace() for c in url))
+    except ValueError:
+        ok = False
+    values = dict(mac=mac, uuid=uuid, url=url, token=token)
+    if (not ok or len(json.dumps(values).encode()) > 8192
+            or any(not v or '<' in v or '>' in v for v in values.values())):
+        raise ValueError('invalid XiaoZhi settings')
+    for p, obj in ((first, dict(mac=mac, uuid=uuid)),
+                   (second, dict(websocket=dict(url=url, token=token)))):
+        with p.open('x') as out:
+            os.fchmod(out.fileno(), 0o600)
+            json.dump(obj, out)
+    print('LOCAL_CONFIG_CREATED')
+
+
+def address():
+    """Only for the optional original Keep1b and DuoBoot utilities."""
+    import ipaddress
+    path = Path.home() / 'jacob-r4diag' / 'r4diag-phone.sh'
+    if path.parent.is_symlink() or path.is_symlink() or path.exists():
+        raise ValueError('existing address file or symlink, left unchanged')
+    try:
+        addr = ipaddress.IPv4Address(input('Mini 2 LAN IPv4: ').strip())
+        if not any(addr in ipaddress.ip_network(n) for n in
+                   ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')):
+            raise ValueError
+    except (ValueError, EOFError):
+        raise ValueError('private LAN IPv4 required') from None
+    path.parent.mkdir(mode=0o700, exist_ok=True)
+    with path.open('x') as out:
+        os.fchmod(out.fileno(), 0o600)
+        # Only a comment. The pinned utilities parse this pattern as data.
+        out.write(f'# Duo1 address only -p 2222 root@{addr}\n')
+    print('LOCAL_ADDRESS_SAVED')
+
+
 def main():
+    os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('house3', type=Path, help='pinned Jacob-House3-RAM.zip')
+    parser.add_argument('house3', nargs='?', type=Path, help='offline House 3 ZIP')
     group = parser.add_mutually_exclusive_group(required=True)
-    group.add_argument('--check-base', action='store_true', help='verify the public ZIP, write nothing')
-    group.add_argument('--player', type=Path, help='existing, exact pcm-output-armhf from a verified copy')
+    group.add_argument('--check-base', action='store_true')
+    group.add_argument('--player', type=Path, help='exact local pcm-output-armhf')
+    group.add_argument('--download', action='store_true', help='prepare public Duo1 files')
+    group.add_argument('--configure', action='store_true', help='create local XiaoZhi files offline')
+    group.add_argument('--address', action='store_true', help='save local address for optional Keep utilities')
+    group.add_argument('--keep-tools', action='store_true', help='download optional tools only')
     args = parser.parse_args()
-    installer, parts = read_base(args.house3)
+    if bool(args.house3) != bool(args.check_base or args.player):
+        parser.error('provide the House 3 ZIP only with --check-base or --player')
+    if args.configure:
+        return configure()
+    if args.address:
+        return address()
+    if args.keep_tools:
+        fetch(KEEP, save=True)
+        fetch(BOOT, save=True)
+        print('KEEP_TOOLS_VERIFIED')
+        return
+    if args.download:
+        installer, parts = unpack(fetch(BASE))
+        player = fetch(PLAYER)
+        fetch(DUO, save=True)
+    else:
+        installer, parts = read_base(args.house3)
+        player = None if args.check_base else args.player.read_bytes()
     print('HOUSE3_ARCHIVE_OK')
     if args.check_base:
         return
-    parts['pcm-output-armhf'] = verified(args.player.read_bytes(), PINS['pcm-output-armhf'], 'player')
+    parts['pcm-output-armhf'] = verified(player, PINS['pcm-output-armhf'], 'player')
     parts['SHA256SUMS'] = verified(manifest(parts), RELEASE, 'House 3 manifest')
     parts['install.py'] = installer
     parts['PHONE.sha256'] = manifest(parts)
     publish(parts)
     print('HOUSE3_PHONE_CACHE_OK')
+    if args.download:
+        print('DUO1_ZIP_OK')
+
 
 if __name__ == '__main__':
     try:
