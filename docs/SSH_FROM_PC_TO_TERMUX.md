@@ -170,8 +170,33 @@ ssh -o BatchMode=yes -o StrictHostKeyChecking=yes \
 
 Успех: `uid=0(root)` и **точная полная версия .46**. После этого телефон готов к [Duo1](DUO1_PHONE_GUIDE.md#termux).
 
-## 6. Сохраните доступ после рестарта
+## 6. Сохраните доступ перед возвращением обычного интернета
 
-На нашем экземпляре сначала проверили SSH с ПК и по ключу, затем сохранили настройки защиты от обновлений и только потом провели reboot. Корректная подготовка и резервные копии описаны в [истории .46, раздел 8](MINI2_46_SUCCESSFUL_RECOVERY_2026-11-30.md#8-сохранить-результат-до-возвращения-обычного-интернета) и у [автора root-проекта](https://github.com/hu553in/yandex-station-root#5-keep-access-after-a-reboot).
+В нашей успешной цепочке после получения root мы использовали **`persistence.py` из [hu553in/yandex-station-root](https://github.com/hu553in/yandex-station-root)** для сохранения ADB-маркеров и отключения `updatesd` из launcher. Инструмент создаёт оригинальные резервные копии файлов до изменения. Это было сделано **после** появления root и **до** возврата обычного DNS.
 
-**Не проводите пробный reboot, пока не проверены две отдельные ключевые сессии (ПК и Termux), сохранённый сервер SSH и восстановление доступа.** На нашей Mini 2 root SSH пережил одну перезагрузку. Для нового устройства это отдельная проверка, а не автоматическое следствие установки.
+**ПК / Ubuntu (только при уже работающем ADB root, не в Termux):**
+
+```sh
+test -d "$HOME/yandex-station-root" || git clone https://github.com/hu553in/yandex-station-root.git "$HOME/yandex-station-root"
+cd "$HOME/yandex-station-root"
+STATION_IP='<ЛОКАЛЬНЫЙ_IP_ВАШЕЙ_КОЛОНКИ>'
+python3 persistence.py --serial "$STATION_IP:5555" install-adb
+python3 persistence.py --serial "$STATION_IP:5555" disable-updates
+python3 persistence.py --serial "$STATION_IP:5555" status
+```
+
+Контроль перед дальнейшими изменениями: `Firmware 0.369.1.46.4778262943.20261013.299`, `ADB guard installed` и `OTA disabled in launcher configuration`. Это снимает штатный `updatesd` из конфигурации запуска, **но не доказывает блокировку абсолютно всех путей OTA**.
+
+Сохраните копии оригиналов **на компьютер**:
+
+```sh
+mkdir -p "$HOME/alice-mini2-backup"
+adb pull /system/vendor/quasar/activate_adb.root_original.sh "$HOME/alice-mini2-backup/"
+adb pull /system/vendor/quasar/launch.root_original.json "$HOME/alice-mini2-backup/"
+```
+
+Не публикуйте копии и не подменяйте файлы между разными устройствами. Если инструмент сообщил ошибку, **не повторяйте перезагрузку и не возвращайте обычный DNS**, пока не понятен фактический статус.
+
+После того как **обе ключевые сессии SSH (ПК и Termux) проверены**, оригиналы сохранены и состояние guard подтверждено, можно вернуть исходный DNS в роутере по [разделу 9 истории](MINI2_46_SUCCESSFUL_RECOVERY_2026-11-30.md#9-вернуть-обычный-dns-домашней-сети).
+
+На нашей Mini 2 root SSH пережил один reboot. **Не проводите пробный reboot, пока не проверены доступы, автозапуск Dropbear и способ восстановления**. На другом устройстве это отдельная проверка.
