@@ -46,6 +46,7 @@
 - 🩷 **Independent wake name “Jacob”:** a small locally trained speech classifier is embedded in the Mini 2 client. Duo1 already recognizes this name without any wake-name setting in the XiaoZhi Console, and Alice keeps her own name. [Training and tests (Russian)](https://github.com/indila334-lab/jacob-mini2/blob/75978c8c76a1bc95484caba72ecf34ad80a539a2/natural/wake/README.md). The owner reports consistent responses in daily use; that is an observation, not a new benchmark.
 - 🩷 **No need to keep Termux open:** the running instance continued working after the app was closed.
 - 🩷 **Persistent storage:** the Duo1 bundle has been saved and verified using SHA-256 without stopping the running instance.
+- 🔊 [Jacob silent after Alice plays music?](docs/DUO1_PCM_EN.md) We confirmed the PCM cue and speech on the Mini 2, saved the fix and retained the previous version for rollback.
 - 🩷 **Autostart enabled:** the device returned `BOOT=NEXT_BOOT` in its status report.
 - 🎀 **Next milestone:** verify autonomous startup after a future power cycle. No reboot has been performed for this test yet.
 

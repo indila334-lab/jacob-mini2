@@ -2,7 +2,9 @@
 
 [Phone setup](DUO1_PHONE_GUIDE_EN.md) · [Русский](DUO1_KEEP.md)
 
-The original Mini 2 confirmed a persistent copy and **BOOT=NEXT_BOOT**. Startup after a real power cycle remains unverified. If already registered, go directly to section 3. Do not reboot a working speaker to test this.
+**Already upgraded to PCM?** [Use the PCM status and rollback commands](DUO1_PCM_EN.md#status). The steps below cover the original Duo1 only. See the [PCM upgrade path](DUO1_PCM_EN.md#keep).
+
+The original Mini 2 confirmed a persistent copy and **BOOT=NEXT_BOOT**. Startup after a real power cycle remains unverified. If the original Duo1 is already registered and you have not switched to PCM, go directly to section 3. Do not reboot a working speaker to test this.
 
 ## 1. Prerequisites and phone tools
 

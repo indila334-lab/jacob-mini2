@@ -2,6 +2,8 @@
 
 [🇷🇺 Русский](DUO1_PHONE_GUIDE.md) · 🇬🇧 English
 
+**Jacob silent after Alice plays music?** [Check playback and upgrade to Duo1 PCM](DUO1_PCM_EN.md). Skip installation if you already see `SELECTED=PCM BOOT=NEXT_BOOT`.
+
 **What you get:** Alice controls the smart home and Jacob, powered by XiaoZhi, handles voice conversations on the same speaker. This is **Duo1**. It does not hand smart-home control over to Jacob.
 
 > [!IMPORTANT]
