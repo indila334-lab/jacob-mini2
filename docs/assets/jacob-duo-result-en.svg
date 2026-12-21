@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="420" viewBox="0 0 1000 420" role="img" aria-labelledby="title desc">
+<title id="title">Jacob and Alice — two assistants, one Mini 2</title>
+<desc id="desc">A red smart speaker with two roles: Alice controls the home, Jacob powered by XiaoZhi handles voice conversations.</desc>
+<defs>
+<linearGradient id="bg" x2="1" y2="1"><stop stop-color="#fff0f8"/><stop offset="1" stop-color="#ffc1e6"/></linearGradient>
+<linearGradient id="body" x2="1" y2=".5"><stop stop-color="#a30d48"/><stop offset=".43" stop-color="#fa397b"/><stop offset="1" stop-color="#c91458"/></linearGradient>
+<pattern id="mesh" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".7" fill="#26071e" opacity=".35"/><circle cx="3.5" cy="3.5" r=".7" fill="#ffb5bb" opacity=".22"/></pattern>
+</defs>
+<rect width="1000" height="420" rx="26" fill="url(#bg)"/>
+<g fill="#ffffff" opacity=".8"><path d="M37 53 l5 12 12 5 -12 5 -5 12 -5 -12 -12 -5 12 -5z"/><path d="M937 49 l4 10 10 4 -10 4 -4 10 -4 -10 -10 -4 10 -4z"/><path d="M100 340 l4 9 9 4 -9 4 -4 9 -4 -9 -9 -4 9 -4z"/><path d="M900 323 l5 12 12 5 -12 5 -5 12 -5 -12 -12 -5 12 -5z"/></g>
+<circle cx="500" cy="220" r="151" fill="none" stroke="#e451a8" stroke-opacity=".25"/>
+<circle cx="500" cy="220" r="120" fill="none" stroke="#e451a8" stroke-opacity=".3"/>
+<g font-family="Arial, Helvetica, sans-serif">
+<text x="500" y="46" text-anchor="middle" fill="#ba176f" font-size="13" letter-spacing="3" font-weight="700">JACOB / XIAOZHI • MINI 2</text>
+<text x="500" y="87" text-anchor="middle" fill="#95145d" font-size="34" font-weight="700">Two assistants. One speaker.</text>
+<text x="500" y="117" text-anchor="middle" fill="#9d346d" font-size="16">One controls your home. The other keeps you company.</text>
+<path d="M325 223 H405" stroke="#e74fba" stroke-width="2" stroke-dasharray="4 7" fill="none"/>
+<path d="M595 223 H675" stroke="#ed50a1" stroke-width="2" stroke-dasharray="4 7" fill="none"/>
+<rect x="36" y="156" width="289" height="136" rx="20" fill="#fff8fd" stroke="#e397cb"/>
+<circle cx="82" cy="199" r="23" fill="#f8c5e7"/><path d="M69 200 L82 189 95 200 M73 198 V210 H91 V198 M80 210 V203 H85 V210" stroke="#a61977" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+<text x="115" y="198" font-size="25" fill="#831653" font-weight="700">Alice</text>
+<text x="115" y="220" font-size="13" fill="#ad367c">Original assistant</text>
+<text x="60" y="258" font-size="16" fill="#831653">Lights · music · smart home</text>
+<rect x="675" y="156" width="289" height="136" rx="20" fill="#fff8fd" stroke="#eb7dbb"/>
+<circle cx="721" cy="199" r="23" fill="#ffc2e4"/><path d="M708 189 Q708 185 713 185 H730 Q735 185 735 190 V203 Q735 207 730 207 H720 L712 213 V207 Q708 207 708 203 Z" fill="none" stroke="#b00d68" stroke-width="2.3" stroke-linejoin="round"/><circle cx="715" cy="196" r="1.5" fill="#b00d68"/><circle cx="721" cy="196" r="1.5" fill="#b00d68"/><circle cx="727" cy="196" r="1.5" fill="#b00d68"/>
+<text x="754" y="198" font-size="25" fill="#8a145b" font-weight="700">Jacob</text>
+<text x="754" y="220" font-size="13" fill="#ad367c">Powered by XiaoZhi AI</text>
+<text x="699" y="258" font-size="16" fill="#8a145b">Voice · chat · conversation</text>
+<ellipse cx="500" cy="303" rx="105" ry="17" fill="#c24084" opacity=".65"/>
+<path d="M413 190 C413 174 452 162 500 162 C548 162 587 174 587 190 L587 272 C587 291 548 303 500 303 C452 303 413 291 413 272 Z" fill="url(#body)"/>
+<path d="M413 190 C413 174 452 162 500 162 C548 162 587 174 587 190 L587 272 C587 291 548 303 500 303 C452 303 413 291 413 272 Z" fill="url(#mesh)"/>
+<ellipse cx="500" cy="190" rx="87" ry="28" fill="#a92748" stroke="#f16d8d" stroke-width="1.5"/>
+<ellipse cx="500" cy="186" rx="69" ry="19" fill="#8f2040" stroke="#e9a1bd" stroke-width="2.5"/>
+<circle cx="500" cy="187" r="5" fill="#fdd2e0"/><path d="M471 186 h12 M517 186 h12 M523 180 v12" stroke="#f5c2d0" stroke-width="1.7" stroke-linecap="round"/>
+<text x="500" y="258" font-family="monospace" font-size="25" letter-spacing="2" text-anchor="middle" fill="#ffcfdb">DUO 1</text>
+<text x="500" y="327" font-size="13" text-anchor="middle" fill="#a32a70">Yandex Station Mini 2</text>
+<rect x="250" y="352" width="500" height="40" rx="20" fill="#fff7fd" stroke="#e38dbe"/>
+<circle cx="274" cy="372" r="5" fill="#d81c88"/>
+<text x="500" y="377" text-anchor="middle" font-size="15" font-weight="700" fill="#a90c68">Coexistence verified • Dec 21, 2026</text>
+</g></svg>
