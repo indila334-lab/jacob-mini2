@@ -43,7 +43,7 @@
 
 - 🩷 **Coexistence:** the owner confirmed that she can talk to Jacob while Alice remains available.
 - 🩷 **Live voice dialogue:** Duo1 delivered ten responses, with 56.10 seconds of received and played audio recorded in the test report.
-- 🩷 **Wake-name response:** after switching away from experimental GPT-5 in the XiaoZhi console, the owner reports consistent responses to the name Jacob in everyday use. This is a practical observation, not a new quantitative benchmark.
+- 🩷 **Independent wake name “Jacob”:** a small locally trained speech classifier is embedded in the Mini 2 client. Duo1 already recognizes this name without any wake-name setting in the XiaoZhi Console, and Alice keeps her own name. [Training and tests (Russian)](https://github.com/indila334-lab/jacob-mini2/blob/75978c8c76a1bc95484caba72ecf34ad80a539a2/natural/wake/README.md). The owner reports consistent responses in daily use; that is an observation, not a new benchmark.
 - 🩷 **No need to keep Termux open:** the running instance continued working after the app was closed.
 - 🩷 **Persistent storage:** the Duo1 bundle has been saved and verified using SHA-256 without stopping the running instance.
 - 🩷 **Autostart enabled:** the device returned `BOOT=NEXT_BOOT` in its status report.
