@@ -15,7 +15,7 @@
 | **[Run Duo1 from your phone →](docs/DUO1_PHONE_GUIDE_EN.md)** | **[How we recovered .46 (Russian) →](docs/MINI2_46_SUCCESSFUL_RECOVERY_2026-11-30.md)** · [Check version (English)](docs/MINI2_FIRMWARE_46_EN.md) |
 | What you need, where to download the kit, the Termux commands, and how to verify both assistants. | Verified successful PC/router procedure, with commands and source references (Russian), plus an English version check. |
 
-**What you get:** Alice controls the smart home and Jacob handles conversations through XiaoZhi. The trial assumes an already prepared Mini 2, not a factory-stock speaker.
+**What you get:** Alice controls the smart home and Jacob handles conversations through XiaoZhi. The two guides below cover preparation and Duo1 launch on Mini 2.
 
 <p align="center">
   <strong>One red speaker. Two independent assistants. Two different roles.</strong>
