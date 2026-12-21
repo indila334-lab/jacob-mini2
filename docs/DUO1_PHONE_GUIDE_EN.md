@@ -7,6 +7,8 @@
 > [!IMPORTANT]
 > **This guide covers launching Duo1 after preparing a Mini 2.** A new speaker first needs the compatible [.46 firmware](MINI2_46_SUCCESSFUL_RECOVERY_2026-11-30.md) and your own administrative SSH access from the phone; this guide does not establish SSH access. If Termux is empty, step 1.3 assembles the required phone files. Other firmware versions have not been tested with Duo1.
 
+**No XiaoZhi cube is required.** Jacob runs on the Mini 2 and connects directly to a separate agent. Alice handles home controls and music. If Jacob already responds, go to [the listening test](#check). For a clean phone, read the prerequisites then go to [quick setup](#termux).
+
 ## 1. What must already be in place
 
 ### 1.1. On the speaker: what “already prepared” means
@@ -17,6 +19,24 @@
 4. **No competing Jacob trial is holding the audio input.** If Duo1 already answers, do not start a second copy. Go to step 4.
 5. **Working temporary storage:** `/dev/shm` is already an executable `tmpfs`. This build needs at least **9,572 KiB** free there and **25,572 KiB** of available RAM. The launcher checks both. The trial does **not** require writing to the system partition, a persistent install or autostart.
 6. **The speaker is online and can reach XiaoZhi.** Termux prepares and starts the kit; Jacob handles the conversation on the speaker.
+
+### How XiaoZhi connects
+
+```mermaid
+flowchart TD
+  A["Mini 2 · two assistants"] --> B["Alice"]
+  A --> C["Jacob · Duo1"]
+  B --> D["Lights and music"]
+  C <-->|"Voice over the internet"| E["Your XiaoZhi agent · Devices (1)"]
+  F["Termux · setup and launch"] -.-> C
+```
+
+1. Open [Agents](https://xiaozhi.me/console/agents) in your own account. For a new compatible client choose **Add Device**, enter the code supplied by the client and check **Devices** under the intended agent. Leave an existing binding in place. The [official binding guide](https://docs.xiaozhi.me/en/getting-started/wifi-and-binding.html) uses an ESP32 example. Its flashing instructions do not apply to a Mini 2.
+2. **Configure** controls the role, language, voice and available model. The wake name «Джейкоб» is detected locally. **History** lists conversations. **Devices (1)** means one binding, even when offline.
+3. **First-use limit.** Duo1 needs settings already issued to a client you own. It cannot request a pairing code, register a new device or extract a token from the console. With just an account you can prepare the software, but conversation requires supported activation and access to your client's settings. We have not verified first-time binding on a blank account. [GitHub verification](https://docs.xiaozhi.me/en/console/github-verification.html) concerns account benefits. Keep the repository separate. Never copy someone else's identifiers or use an MCP endpoint as the voice WebSocket.
+
+<details>
+<summary>1.2. Existing House 3 cache — contents and checks</summary>
 
 ### 1.2. On the phone: what a “saved House 3 copy” means
 
@@ -57,72 +77,40 @@ SUMS
 
 Expect `agent: OK` and `pcm-output-armhf: OK`. If the directory or files are missing, or a checksum differs, do not proceed. The Duo1 ZIP cannot build the missing base from scratch; a ZIP in Downloads is not a substitute.
 
-### 1.3. Starting with an empty Termux: the exact sequence
+</details>
 
-1. **Install the tools, download the base and verify it.** Run this on the phone. These downloads write to the named files in the Termux home directory; back up existing files of the same name first.
+<a id="termux"></a>
+
+### 1.3. Starting with an empty Termux
+
+Copy one block at a time. Stop on any error. If you have an existing `~/duo1-setup.py`, back it up before downloading. Work in the Termux home directory. Omit the shell prompt.
 
 ```sh
 pkg install python openssh curl coreutils
-cd "$HOME" && curl -fL -o Jacob-House3-RAM.zip \
-  https://raw.githubusercontent.com/indila334-lab/jacob-mini2/75978c8c76a1bc95484caba72ecf34ad80a539a2/natural/termux/Jacob-House3-RAM.zip &&
-curl -fL -o prepare_duo1_phone.py \
-  https://raw.githubusercontent.com/indila334-lab/jacob-mini2/3e17ca31bf3a1ef09f0a69a2dbcf222efe5170c2/tools/prepare_duo1_phone.py &&
-python -IB prepare_duo1_phone.py Jacob-House3-RAM.zip --check-base
 ```
-
-`HOUSE3_ARCHIVE_OK` verifies the ZIP and its embedded `agent` and `house.sh`. The [verification utility](https://github.com/indila334-lab/jacob-mini2/blob/3e17ca31bf3a1ef09f0a69a2dbcf222efe5170c2/tools/prepare_duo1_phone.py) reads the archive without executing its contents or contacting the speaker.
-
-2. **Download the exact player and assemble the House 3 phone cache.** The [published binary and source](https://github.com/indila334-lab/jacob-mini2/blob/7263572fb73c726a543a79ada64a4c512a6c2ae2/duo1/README.md) correspond to the exact player used by the project. If a file of that name already exists in your home directory, save it elsewhere first.
 
 ```sh
-cd "$HOME" && curl -fL -o pcm-output-armhf \
-  https://raw.githubusercontent.com/indila334-lab/jacob-mini2/7263572fb73c726a543a79ada64a4c512a6c2ae2/duo1/pcm-output-armhf &&
-python -IB prepare_duo1_phone.py Jacob-House3-RAM.zip --player "$HOME/pcm-output-armhf"
+cd "$HOME" &&
+curl -fsSL https://raw.githubusercontent.com/indila334-lab/jacob-mini2/f07cfe387f8f24656661693ec6453429d2cab09c/tools/prepare_duo1_phone.py -o duo1-setup.py &&
+printf '%s  %s\n' b1cab13366d7dba4cc8d2dc856792e1c2f66cdca56cf50b45743d7b6840e51e0 duo1-setup.py | sha256sum -c - &&
+python -IB duo1-setup.py --download
 ```
 
-Expect `HOUSE3_PHONE_CACHE_OK`. The utility verifies SHA-256, creates only a local House 3 cache, and does not overwrite a different existing copy. This route was verified in an empty home directory using the files from GitHub: Duo1 `--prepare` then verified all six files. This did not test a live start on a second speaker.
+The [helper](https://github.com/indila334-lab/jacob-mini2/blob/f07cfe387f8f24656661693ec6453429d2cab09c/tools/prepare_duo1_phone.py) verifies House 3, the [exact player](../duo1/README.md) and Duo1 against SHA-256. It builds the phone cache without running House 3 and saves `~/Jacob-Duo1-RAM.zip`. Expect `HOUSE3_ARCHIVE_OK`, `HOUSE3_PHONE_CACHE_OK`, `DUO1_ZIP_OK`. Nothing goes to the speaker.
 
-3. **Use your own local configuration.** Keep the key for your already established Mini 2 connection as `~/alice-mini2-phone` with mode `600`. This build uses `root` on port `2222` and strict host-key checking. The verified host key for your own speaker must already be saved in OpenSSH. On a clean phone the launcher prompts for the speaker's local IPv4 address. For XiaoZhi, put these files with data from **your own** provisioned client in the home directory:
+## 2. Your own settings
 
-```text
-xiaozhi_test.json      {"mac":"<your value>","uuid":"<your value>"}
-xiaozhi_response.json  {"websocket":{"url":"wss://<your endpoint>","token":"<your token>"}}
-```
+**SSH.** Use your working key at `~/alice-mini2-phone` with permissions `600`. OpenSSH must already trust the verified host key for port 2222. Duo1 asks for the local IPv4 address if none was saved. The launcher uses BatchMode. Keep host key checking enabled.
 
-These are schemas, not credentials. Do not overwrite working files. Restrict access with `chmod 600 ~/xiaozhi_test.json ~/xiaozhi_response.json`. Do not reuse someone else's token or send the files to GitHub or chat. Obtaining administrative access or changing firmware is outside this guide.
-
-4. **Download and verify the exact Duo1 ZIP.** This is the command-line equivalent of step 2; if you verify it here, you do not need to repeat that step.
+**XiaoZhi.** Skip this step if both settings files already exist. Otherwise use this offline prompt with hidden input. Supply four values for the same client in order — MAC, UUID, WebSocket URL (`wss://…`), Token. Keep them out of your command history.
 
 ```sh
-cd "$HOME" && curl -fL -o Jacob-Duo1-RAM.zip \
-  https://raw.githubusercontent.com/indila334-lab/jacob-mini2/fe94ec50541c2783c60b5aad2b1cd1e9aca277f3/natural/termux/Jacob-Duo1-RAM.zip &&
-printf '%s  %s\n' b690bd9bd5e954fcbcd60af42d98ff54e24fd27bd2821f599e7a3ab2dab489bd Jacob-Duo1-RAM.zip | sha256sum -c -
+python -IB ~/duo1-setup.py --configure
 ```
 
-Then run `--prepare` followed by `--trial` from step 3. Preparation runs only on the phone. The trial launcher copies the files itself; you do not paste code into system directories on the speaker.
+After `LOCAL_CONFIG_CREATED`, the home directory contains `xiaozhi_test.json` (mac, uuid) and `xiaozhi_response.json` (websocket.url, websocket.token) with permissions `600`. This does not check cloud access. Existing files are left untouched. Keep these files, your SSH key and `jacob-working` private.
 
-## 2. Download and verify Duo1
-
-### Public downloads
-
-- [Jacob-Duo1-RAM.zip](https://github.com/indila334-lab/jacob-mini2/blob/fe94ec50541c2783c60b5aad2b1cd1e9aca277f3/natural/termux/Jacob-Duo1-RAM.zip) — the runnable Duo1 package. Use the public ZIP with your own local configuration.
-- [Jacob-House3-RAM.zip](https://github.com/indila334-lab/jacob-mini2/blob/75978c8c76a1bc95484caba72ecf34ad80a539a2/natural/termux/Jacob-House3-RAM.zip) — the source archive for the required saved base. Downloading it **does not create** the prepared copy in Termux; use step 1.2 to check the two files. Do not start House 3 for this trial.
-
-Do not package personal passwords, SSH keys, or the owner's XiaoZhi configuration. Use your own credentials and keep them local. See the [separate firmware guide](MINI2_FIRMWARE_46_EN.md) for the exact tested version.
-
-Open [Jacob-Duo1-RAM.zip](https://github.com/indila334-lab/jacob-mini2/blob/fe94ec50541c2783c60b5aad2b1cd1e9aca277f3/natural/termux/Jacob-Duo1-RAM.zip), choose **Download raw file**, and put it in your Termux home directory under the same name (`~/` in the commands below). Leave the ZIP intact: Python runs it directly.
-
-```sh
-sha256sum ~/Jacob-Duo1-RAM.zip
-```
-
-The first value should match the [Duo1 manifest](https://github.com/indila334-lab/jacob-mini2/blob/fe94ec50541c2783c60b5aad2b1cd1e9aca277f3/natural/duo1-ram-release.json):
-
-```text
-b690bd9bd5e954fcbcd60af42d98ff54e24fd27bd2821f599e7a3ab2dab489bd
-```
-
-If it does not match, do not run the file.
+[Duo1 · SHA-256](https://github.com/indila334-lab/jacob-mini2/blob/fe94ec50541c2783c60b5aad2b1cd1e9aca277f3/natural/duo1-ram-release.json) · [WebSocket](https://github.com/indila334-lab/jacob-mini2/blob/fe94ec50541c2783c60b5aad2b1cd1e9aca277f3/natural/cloud.go) · [PCM](../duo1/README.md)
 
 ## 3. Prepare the kit on your phone, then start the trial
 
@@ -130,6 +118,12 @@ First assemble and verify the full kit **on the phone**, without starting Jacob 
 
 ```sh
 python -IB ~/Jacob-Duo1-RAM.zip --prepare
+```
+
+Compare the complete line. We verified this step with a fresh home directory and dummy settings, without SSH or cloud access.
+
+```text
+RAM_KIT_VERIFIED files=6 sha256=4c566c499d80d7f1be6111453a81d91751b09f077be506f14052140d1a6f1705
 ```
 
 Only after preparation succeeds, start one trial:
@@ -140,6 +134,8 @@ python -IB ~/Jacob-Duo1-RAM.zip --trial
 
 Wait for confirmation that Duo has started from RAM and is ready to listen. The trial does **not** configure autostart or replace Alice's normal features.
 
+<a id="check"></a>
+
 ## 4. Check that both assistants work
 
 1. **Jacob:** say «Джейкоб» (Jacob). Wait for the cue, ask a short question, and listen until the answer ends. Ask a follow-up without repeating the wake name while the conversation is open.
@@ -148,6 +144,17 @@ Wait for confirmation that Duo has started from RAM and is ready to listen. The 
 4. **Close the monitor:** press `Q`, then Enter in Termux. Call Jacob again. In the verified session, Jacob also kept answering after Termux was closed.
 
 > After activation, question audio goes to XiaoZhi. Use a neutral question with no personal information for the test.
+
+### Troubleshooting
+
+| Symptom | Action |
+| --- | --- |
+| `SHA-256 mismatch` or `FAILED` | Stop and check the file and source. A conflicting cached copy is preserved. |
+| XiaoZhi error during `--prepare` | Check both JSON files locally and the `wss://` URL. This step works offline. |
+| SSH 255 or lost terminal | Reconnect to the same network and use `--status` first. With `ACTIVE ALICE_UP`, use `--resume` to reattach the monitor. |
+| History shows an answer but no sound | Compare received duration and player acknowledgement. Matching durations alone do not prove audibility. |
+
+**Persistent installation** has a [separate guide](DUO1_KEEP_EN.md). To preserve this session for that step, leave the monitor with Q and Enter and keep Jacob running.
 
 ## 5. Check status or end the trial
 
@@ -174,3 +181,43 @@ Verify that Alice still responds and controls the light. Do not restart the spea
 The trial runs from **RAM**. The kit remains on your phone, but the running process exits when the speaker powers off. A [persistent copy](https://github.com/indila334-lab/jacob-mini2/blob/6a41e51eb3be506ee2fa02a45f8a815fe25bbf41/natural/keep/README.md) and autostart registration were confirmed separately on the project speaker. **Actual startup after a reboot has not been verified**, so it is outside this guide.
 
 [Current status and evidence (Russian)](CURRENT_STATE.md) · [Back to the README](../README_EN.md)
+
+
+<details>
+<summary>Reference · manual alternative to --download</summary>
+
+This route assumes existing settings or a separate step 2. For --configure, use prepare_duo1_phone.py in place of duo1-setup.py.
+
+1. **Install the tools, download the base and verify it.** Run this on the phone. These downloads write to the named files in the Termux home directory; back up existing files of the same name first.
+
+```sh
+pkg install python openssh curl coreutils
+cd "$HOME" && curl -fL -o Jacob-House3-RAM.zip \
+  https://raw.githubusercontent.com/indila334-lab/jacob-mini2/75978c8c76a1bc95484caba72ecf34ad80a539a2/natural/termux/Jacob-House3-RAM.zip &&
+curl -fL -o prepare_duo1_phone.py \
+  https://raw.githubusercontent.com/indila334-lab/jacob-mini2/f07cfe387f8f24656661693ec6453429d2cab09c/tools/prepare_duo1_phone.py &&
+printf '%s  %s\n' b1cab13366d7dba4cc8d2dc856792e1c2f66cdca56cf50b45743d7b6840e51e0 prepare_duo1_phone.py | sha256sum -c - &&
+python -IB prepare_duo1_phone.py Jacob-House3-RAM.zip --check-base
+```
+
+`HOUSE3_ARCHIVE_OK` verifies the ZIP and its embedded `agent` and `house.sh`. The [verification utility](https://github.com/indila334-lab/jacob-mini2/blob/f07cfe387f8f24656661693ec6453429d2cab09c/tools/prepare_duo1_phone.py) reads the archive without executing its contents or contacting the speaker.
+
+2. **Download the exact player and assemble the House 3 phone cache.** The [published binary and source](https://github.com/indila334-lab/jacob-mini2/blob/f07cfe387f8f24656661693ec6453429d2cab09c/duo1/README.md) correspond to the exact player used by the project. If a file of that name already exists in your home directory, save it elsewhere first.
+
+```sh
+cd "$HOME" && curl -fL -o pcm-output-armhf \
+  https://raw.githubusercontent.com/indila334-lab/jacob-mini2/7263572fb73c726a543a79ada64a4c512a6c2ae2/duo1/pcm-output-armhf &&
+python -IB prepare_duo1_phone.py Jacob-House3-RAM.zip --player "$HOME/pcm-output-armhf"
+```
+
+Expect `HOUSE3_PHONE_CACHE_OK`. The utility verifies SHA-256, creates only a local House 3 cache, and does not overwrite a different existing copy. This route was verified in an empty home directory using the files from GitHub: Duo1 `--prepare` then verified all six files. This did not test a live start on a second speaker.
+
+3. **Duo1 ZIP**
+
+```sh
+cd "$HOME" && curl -fL -o Jacob-Duo1-RAM.zip \
+  https://raw.githubusercontent.com/indila334-lab/jacob-mini2/fe94ec50541c2783c60b5aad2b1cd1e9aca277f3/natural/termux/Jacob-Duo1-RAM.zip &&
+printf '%s  %s\n' b690bd9bd5e954fcbcd60af42d98ff54e24fd27bd2821f599e7a3ab2dab489bd Jacob-Duo1-RAM.zip | sha256sum -c -
+```
+
+</details>

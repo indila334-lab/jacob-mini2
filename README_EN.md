@@ -17,6 +17,8 @@
 
 **What you get:** Alice controls the smart home and Jacob handles conversations through XiaoZhi. The two guides below cover preparation and Duo1 launch on Mini 2.
 
+**Do I need a XiaoZhi cube?** No. The client runs on the Mini 2. You need [a prepared speaker and your own access](docs/DUO1_PHONE_GUIDE_EN.md#1-what-must-already-be-in-place) and a bound XiaoZhi client. [Fresh Termux setup](docs/DUO1_PHONE_GUIDE_EN.md#termux) downloads the software including the [player](duo1/README.md). [Persistent storage and autostart](docs/DUO1_KEEP_EN.md) are separate steps.
+
 <p align="center">
   <strong>One red speaker. Two independent assistants. Two different roles.</strong>
 </p>
@@ -41,7 +43,7 @@
 
 - 🩷 **Coexistence:** the owner confirmed that she can talk to Jacob while Alice remains available.
 - 🩷 **Live voice dialogue:** Duo1 delivered ten responses, with 56.10 seconds of received and played audio recorded in the test report.
-- 🩷 **Wake-name response:** after switching from experimental GPT-5 to XiaoZhi, the owner reports consistent responses to the name Jacob in everyday use. This is a practical observation, not a new quantitative benchmark.
+- 🩷 **Wake-name response:** after switching away from experimental GPT-5 in the XiaoZhi console, the owner reports consistent responses to the name Jacob in everyday use. This is a practical observation, not a new quantitative benchmark.
 - 🩷 **No need to keep Termux open:** the running instance continued working after the app was closed.
 - 🩷 **Persistent storage:** the Duo1 bundle has been saved and verified using SHA-256 without stopping the running instance.
 - 🩷 **Autostart enabled:** the device returned `BOOT=NEXT_BOOT` in its status report.
