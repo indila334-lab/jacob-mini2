@@ -5,7 +5,7 @@
 **What you get:** Alice controls the smart home and Jacob, powered by XiaoZhi, handles voice conversations on the same speaker. This is **Duo1**. It does not hand smart-home control over to Jacob.
 
 > [!IMPORTANT]
-> This guide assumes an **already prepared** Mini 2 and a saved working kit on the phone. It is not a standalone installer for a factory-stock speaker or a clean Termux setup. Do not change firmware or access settings to try these steps.
+> This guide assumes an **already prepared** Mini 2 with existing administrative access. If Termux is empty, step 1.3 assembles the phone cache. This is not a factory-stock speaker installer. Do not change firmware or access settings to try these steps.
 
 ## 1. What must already be in place
 
@@ -72,13 +72,15 @@ python -IB prepare_duo1_phone.py Jacob-House3-RAM.zip --check-base
 
 `HOUSE3_ARCHIVE_OK` verifies the ZIP and its embedded `agent` and `house.sh`. The [verification utility](https://github.com/indila334-lab/jacob-mini2/blob/3e17ca31bf3a1ef09f0a69a2dbcf222efe5170c2/tools/prepare_duo1_phone.py) reads the archive without executing its contents or contacting the speaker.
 
-2. **Supply the exact player if you have it.** Use the `pcm-output-armhf` file from a verified R5, Voice, House 3 or Duo1 copy. The filename alone is not enough: the utility requires SHA-256 `0948f9ffda5ca75d44a4d9a4ce410abdbe6f68653a20dab750f38da12a30267c`. Place only that file in your Termux home directory, not someone else's configuration archive. Run:
+2. **Download the exact player and assemble the House 3 phone cache.** The [published binary and source](https://github.com/indila334-lab/jacob-mini2/blob/7263572fb73c726a543a79ada64a4c512a6c2ae2/duo1/README.md) correspond to the exact player used by the project. If a file of that name already exists in your home directory, save it elsewhere first.
 
 ```sh
-cd "$HOME" && python -IB prepare_duo1_phone.py Jacob-House3-RAM.zip --player "$HOME/pcm-output-armhf"
+cd "$HOME" && curl -fL -o pcm-output-armhf \
+  https://raw.githubusercontent.com/indila334-lab/jacob-mini2/7263572fb73c726a543a79ada64a4c512a6c2ae2/duo1/pcm-output-armhf &&
+python -IB prepare_duo1_phone.py Jacob-House3-RAM.zip --player "$HOME/pcm-output-armhf"
 ```
 
-Expect `HOUSE3_PHONE_CACHE_OK`. This only creates a local House 3 cache, and does not overwrite a different existing copy. **If you lack the exact player, stop here.** The public House 3 and Duo1 ZIPs do not contain it, and no separate download was found in the public builds checked. The [R5 record has the same checksum](../recovery/baselines/r5/SHA256SUMS) but is not the binary. Do not substitute a similarly named file or rerun older experiments.
+Expect `HOUSE3_PHONE_CACHE_OK`. The utility verifies SHA-256, creates only a local House 3 cache, and does not overwrite a different existing copy. This route was verified in an empty home directory using the files from GitHub: Duo1 `--prepare` then verified all six files. This did not test a live start on a second speaker.
 
 3. **Use your own local configuration.** Keep the key for your already established Mini 2 connection as `~/alice-mini2-phone` with mode `600`. This build uses `root` on port `2222` and strict host-key checking. The verified host key for your own speaker must already be saved in OpenSSH. On a clean phone the launcher prompts for the speaker's local IPv4 address. For XiaoZhi, put these files with data from **your own** provisioned client in the home directory:
 
