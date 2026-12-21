@@ -96,3 +96,116 @@ class Keep(unittest.TestCase):
         (self.root/'proc/121/cmdline').write_bytes(b'wrong')
         with self.assertRaisesRegex(SystemExit,'DEVICE_38'):
             a.audit()
+
+    def test_pinned_zip(self):
+        src=Path('natural/termux/Jacob-Duo1-RAM.zip')
+        self.assertEqual(a.digest(src.read_bytes()), a.ARCHIVE)
+        with a.zipfile.ZipFile(src) as z:
+            self.assertEqual(a.digest(z.read('__main__.py')),a.SOURCE)
+
+
+from natural.keep import stage as stage_app
+
+
+class Stage(Keep):
+    def setUp(self):
+        super().setUp()
+        self.dest=self.root/'jacob-duo1'
+        self.free=11476
+        self.uid=str(os.getuid())
+        for f in ('proc/sys/kernel/random/uuid','proc/meminfo'):
+            path=self.root/f
+            path.parent.mkdir(parents=True,exist_ok=True)
+            path.write_text('MemAvailable: 105000\n' if 'meminfo' in f else 'd'*32)
+        (self.root/'proc/mounts').write_text('dev / ubifs rw,noatime 0 0\ntmpfs '+str(self.root)+'/dev/shm tmpfs rw 0 0\n')
+        template=self.translate(stage_app.TEMPLATE)
+        context=patch.object(stage_app,'TEMPLATE',template)
+        context.start()
+        self.addCleanup(context.stop)
+
+    def translate(self,cmd):
+        for name in ('dev/shm','proc','sys/class','system','etc','jacob-duo1'):
+            cmd=cmd.replace('/'+name,str(self.root)+'/'+name)
+        cmd=cmd.replace('*/'+str(self.root).lstrip('/')+'/etc/', '*/etc/')
+        return cmd.replace('= 0:','= '+self.uid+':').replace('$(id -u)" = 0','$(id -u)" = '+self.uid)
+
+    def execute(self,script,data=b''):
+        prefix='set -eu\numask 077\npidof(){ case "$1" in agent) echo 121;; *) return 0;; esac; }\ndf(){ echo "dev 66400 0 '+str(self.free)+' 1% /"; }\n'
+        sh=os.environ.get('JACOB_TEST_BUSYBOX')
+        shell=[sh,'sh'] if sh else ['sh']
+        proc=subprocess.run(shell+['-c',prefix+script],input=data,stdout=subprocess.PIPE)
+        a.require(proc.returncode==0,'DEVICE_'+str(proc.returncode))
+        return proc.stdout
+
+    def remote(self,cmd,data=b''):
+        cmd=self.translate(cmd).replace('sh restore.sh check','(set -- check; . ./restore.sh)')
+        return self.execute(cmd,data)
+
+    def stage(self):
+        stage_app.stage(a.audit())
+
+    def test_stage_twice(self):
+        old={p:p.stat().st_mtime_ns for p in self.root.rglob('*')}
+        self.stage()
+        for p,m in old.items():
+            self.assertEqual(p.stat().st_mtime_ns,m)
+        after={p:p.stat().st_mtime_ns for p in self.root.rglob('*')}
+        self.stage()
+        self.assertEqual(after,{p:p.stat().st_mtime_ns for p in self.root.rglob('*')})
+        self.assertEqual(len(list(self.dest.iterdir())),7)
+        self.assertFalse((self.dest/'ENABLED').exists())
+        self.assertEqual((self.dest/'client.json').read_bytes(),a.config())
+        self.assertEqual(a.gzip.decompress((self.dest/'agent.gz').read_bytes()),self.files['agent'])
+
+    def test_low(self):
+        self.free=1000
+        with self.assertRaisesRegex(SystemExit,'NO_SPACE'):
+            self.stage()
+        self.assertFalse(self.dest.exists())
+
+    def test_modified(self):
+        self.stage()
+        bad=self.dest/'agent.gz'
+        bad.chmod(0o600)
+        bad.write_bytes(b'changed')
+        with self.assertRaisesRegex(SystemExit,'DEVICE_85'):
+            self.stage()
+        self.assertEqual(bad.read_bytes(),b'changed')
+
+    def test_inactive_and_conflict(self):
+        self.stage()
+        start='cd '+str(self.dest)+'; set -- worker; . ./restore.sh'
+        self.execute(start)
+        (self.dest/'ENABLED').write_text(self.rel)
+        self.execute(start)
+        self.assertEqual(len(list((self.root/'dev/shm').glob('jacob-ram.*'))),1)
+        self.assertTrue(self.lock.exists())
+
+    def test_future_boot_with_stub(self):
+        # A separate simulated boot with fresh tmpfs, no live process, no microphone.
+        self.stage()
+        (self.dest/'ENABLED').write_text(self.rel)
+        boot=self.root/'next'
+        (boot/'dev/shm').mkdir(parents=True)
+        for k in ('etc','system','sys'):
+            (boot/k).symlink_to(self.root/k)
+        (boot/'proc/sys/kernel/random').mkdir(parents=True)
+        (boot/'proc/sys/kernel/random/uuid').write_text('c'*32)
+        (boot/'proc/meminfo').write_text('MemAvailable: 111000\n')
+        (boot/'proc/asound').symlink_to(self.root/'proc/asound')
+        (boot/'proc/mounts').write_text('dev / ubifs rw,noatime 0 0\ntmpfs '+str(boot)+'/dev/shm tmpfs rw 0 0\n')
+        script=(self.dest/'restore.sh').read_text().replace(str(self.root)+'/proc/',str(boot)+'/proc/').replace(
+            str(self.root)+'/dev/shm',str(boot)+'/dev/shm')
+        # Substitute the outer boot worker's paths, never replace real files.
+        cmd='pidof(){ [ "$1" != agent ]; }\nset -- worker\n'+script
+        self.free=111000
+        block=self.dest/'DISABLED'
+        block.touch()
+        self.execute(cmd)
+        self.assertFalse(list((boot/'dev/shm').iterdir()))
+        block.unlink()
+        self.assertEqual(self.execute(cmd),b'unused\n')
+        v=boot/'dev/shm'/('jacob-ram.'+'c'*24)/'kit'
+        for name,body in self.files.items():
+            self.assertEqual((v/name).read_bytes(),body)
+        self.assertTrue(self.lock.exists())
