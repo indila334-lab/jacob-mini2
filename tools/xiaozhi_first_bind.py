@@ -82,8 +82,13 @@ def init():
 
 def ota_endpoint(value):
     uri = urllib.parse.urlsplit(value)
+    try:
+        port = uri.port  # force rejection of malformed :port values
+    except ValueError:
+        fail("invalid OTA server port")
     if (uri.scheme != "https" or not uri.hostname or uri.username or uri.password
-            or uri.query or uri.fragment or not uri.path.endswith("/")):
+            or uri.query or uri.fragment or not uri.path.endswith("/")
+            or (port is not None and not 1 <= port <= 65535)):
         fail("OTA endpoint must be an HTTPS URL ending in / with no credentials or query")
     return value
 
