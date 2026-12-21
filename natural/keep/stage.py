@@ -52,9 +52,7 @@ def stream(items):
 PRE=r"""
 [ "$(id -u)" = 0 ] || exit 70
 awk '$2=="/" {ok=($3=="ubifs" && $4 ~ /(^|,)rw(,|$)/)} END{exit !ok}' /proc/mounts || exit 71
-for tool in tar stat gzip sha256sum sh cut pidof mkdir ln mv rm rmdir setsid nohup awk cat readlink sleep df wc tr date chmod; do
- command -v "$tool" >/dev/null || exit 72
-done
+[ "$(ls -ldn / | awk '{print $3}')" = 0 ] || exit 72
 [ ! -e /etc/init.d/S99zzjacob ] && [ ! -L /etc/init.d/S99zzjacob ] || exit 73
 [ ! -L "$dest" ] || exit 74
 [ -r /proc/sys/kernel/random/uuid ] || exit 75
@@ -66,12 +64,12 @@ available=$(df -k / | awk 'END {print $(NF-2)}')
 [ "$available" -ge "$need" ] || exit 78
 mkdir "$dest" || exit 79
 cd "$dest"
-[ "$(pwd -P)" = "$dest" ] && [ "$(stat -c '%u:%a' .)" = 0:700 ] || exit 80
+[ "$(pwd -P)" = "$dest" ] && [ "$(ls -ldn . | awk '{print $1,$3}')" = 'drwx------ 0' ] || exit 80
 tar -xf - || exit 81
 """
 VERIFY=r"""
 cd "$dest"
-[ "$(pwd -P)" = "$dest" ] && [ "$(stat -c '%u:%a' .)" = 0:700 ] || exit 82
+[ "$(pwd -P)" = "$dest" ] && [ "$(ls -ldn . | awk '{print $1,$3}')" = 'drwx------ 0' ] || exit 82
 [ ! -e ENABLED ] && [ ! -L ENABLED ] || exit 83
 [ -f LOCAL.sha256 ] && [ ! -L LOCAL.sha256 ] &&
  [ "$(sha256sum LOCAL.sha256 | cut -d ' ' -f1)" = "$index" ] || exit 84
@@ -98,6 +96,10 @@ def stage(result):
     a.require(not first or free>=need,'NO_SPACE')
     checks='\n'.join(f'[ -f {name} ] && [ ! -L {name} ] && [ "$(wc -c < {name})" -eq {len(data)} ] || exit 88'
                      for name,data in items.items())
+    tools="tar ls gzip sha256sum sh cut pidof mkdir ln mv rm rmdir setsid nohup awk cat readlink sleep df wc tr date chmod id"
+    missing=a.remote('for t in '+tools+'; do command -v "$t" >/dev/null || echo "$t"; done').decode('ascii').split()
+    a.require(all(t in tools.split() for t in missing),'TOOL_CHECK')
+    a.require(not missing,'MISSING_'+'_'.join(missing))
     cmd=a.live(run)+f'\nfirst=$pid_match\ndest={BASE}\nneed={need}\nindex={a.digest(items["LOCAL.sha256"])}\n'
     cmd+=PRE+(NEW if first else '')+VERIFY.replace('@SIZES@',checks)
     output=a.remote(cmd,stream(items) if first else b'').decode('ascii').strip()

@@ -9,7 +9,7 @@ root=/jacob-duo1
 release=@RELEASE@
 lock=/dev/shm/jacob-independent-capture.lock
 cd "$root"
-[ "$(pwd -P)" = "$root" ] && [ "$(stat -c '%u:%a' .)" = 0:700 ] || exit 51
+[ "$(pwd -P)" = "$root" ] && [ "$(ls -ldn . | awk '{print $1,$3}')" = 'drwx------ 0' ] || exit 51
 plain() { [ -f "$1" ] && [ ! -L "$1" ]; }
 allowed() {
  plain ENABLED && [ "$(cat ENABLED)" = "$release" ] &&
@@ -30,16 +30,16 @@ free_audio() {
 }
 verify() {
  [ "$(cat /system/vendor/quasar/version_full)" = '@FW@' ] || exit 52
- for cmd in sha256sum sh gzip cut pidof mkdir ln mv rm rmdir setsid nohup awk cat stat readlink sleep df wc tr date chmod; do
+ for cmd in sha256sum sh gzip cut pidof mkdir ln mv rm rmdir setsid nohup awk cat ls readlink sleep df wc tr date chmod; do
   command -v "$cmd" >/dev/null || exit 53
  done
  for f in client.json agent.gz house.sh.gz pcm-output-armhf.gz SHA256SUMS.gz restore.sh LOCAL.sha256; do
-  plain "$f" && [ "$(stat -c '%u:%a' "$f")" = 0:400 ] || exit 54
+  plain "$f" && [ "$(ls -ldn "$f" | awk '{print $1,$3}')" = '-r-------- 0' ] || exit 54
  done
  sha256sum -c LOCAL.sha256 >/dev/null || exit 55
  [ -s client.json ] && [ "$(wc -c < client.json)" -le 8192 ] || exit 56
  while read -r name size pin; do
-  gzip -t "$name.gz" && [ "$(gzip -dc "$name.gz" | wc -c)" -eq "$size" ] &&
+  [ "$(gzip -dc "$name.gz" | wc -c)" -eq "$size" ] &&
    [ "$(gzip -dc "$name.gz" | sha256sum | cut -d ' ' -f1)" = "$pin" ] || exit 57
  done <<'PINS'
 @PINS@

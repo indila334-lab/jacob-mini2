@@ -127,7 +127,9 @@ class Stage(Keep):
         for name in ('dev/shm','proc','sys/class','system','etc','jacob-duo1'):
             cmd=cmd.replace('/'+name,str(self.root)+'/'+name)
         cmd=cmd.replace('*/'+str(self.root).lstrip('/')+'/etc/', '*/etc/')
-        return cmd.replace('= 0:','= '+self.uid+':').replace('$(id -u)" = 0','$(id -u)" = '+self.uid)
+        cmd=cmd.replace('ls -ldn / |','ls -ldn '+str(self.root)+' |').replace('= 0 ] || exit 72','= '+self.uid+' ] || exit 72')
+        return (cmd.replace("------ 0'", "------ "+self.uid+"'")
+                .replace('$(id -u)" = 0','$(id -u)" = '+self.uid))
 
     def execute(self,script,data=b''):
         prefix='set -eu\numask 077\npidof(){ case "$1" in agent) echo 121;; *) return 0;; esac; }\ndf(){ echo "dev 66400 0 '+str(self.free)+' 1% /"; }\n'
@@ -209,3 +211,8 @@ class Stage(Keep):
         for name,body in self.files.items():
             self.assertEqual((v/name).read_bytes(),body)
         self.assertTrue(self.lock.exists())
+
+    def test_missing_tool(self):
+        with patch.object(a,'remote',return_value=b'tar\n'), self.assertRaisesRegex(SystemExit,'MISSING_tar'):
+            stage_app.stage((self.run_id,'ROOT=RW UBIFS\nHOOK=ABSENT\nDEST=NEW\nFREE_KIB=11476',self.files,a.config()))
+        self.assertFalse(self.dest.exists())
