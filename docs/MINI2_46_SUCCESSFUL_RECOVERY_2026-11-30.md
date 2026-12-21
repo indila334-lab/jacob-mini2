@@ -57,7 +57,7 @@ curl -fL https://raw.githubusercontent.com/Marker284/yandex-station-extended/mai
 }
 ```
 
-Значения `station_ip` и `device_id` не нужно и нельзя копировать из чужого примера. На нашем ПК синтаксис файла проверили командой `python3 -m json.tool ~/lite-kit/oauth-target.json >/dev/null`, права доступа ограничили `chmod 600 ~/lite-kit/oauth-target.json`.
+Значения `station_ip` и `device_id` не нужно и нельзя копировать из чужого примера. IP берут из списка DHCP-клиентов своего роутера, а **полный Quasar `device_id`** — из сведений о собственной станции в «Доме с Алисой» (это **не** UUID устройства в веб-интерфейсе). На нашем ПК синтаксис файла проверили командой `python3 -m json.tool ~/lite-kit/oauth-target.json >/dev/null`, права доступа ограничили `chmod 600 ~/lite-kit/oauth-target.json`.
 
 **Важно о приватности:** локальная обёртка обрабатывает запросы привязки устройства к аккаунту. Работайте только со своей колонкой и собственной учётной записью, изучите исходники перед запуском. Никогда не загружайте этот файл, логи авторизации, сертификаты с частными ключами, токены или содержимое аккаунта в публичный GitHub.
 
@@ -211,8 +211,7 @@ adb shell cat /system/vendor/quasar/version_full
 
 ## Источники и критерии успешности
 
-- [Лабораторный журнал 29–30 ноября 2026: реальные наблюдения и команды](https://github.com/indila334-lab/leon-evolution-lab/blob/main/experiments/alice-mini2/2026-11-29/START_HERE.md).
-- [Подтверждённое закрепление root/SSH и версии .46](https://github.com/indila334-lab/leon-evolution-lab/blob/main/experiments/alice-mini2/START_HERE_2026-11-30.md).
+- Источник фактической реконструкции: датированные журналы 29–30 ноября 2026 из приватной лаборатории владельца. Они не являются публично доступным ресурсом; подтверждённые результаты, команды и время приведены здесь в обезличенном виде.
 - [Описание локального стенда lite-kit](https://github.com/krevetkqqq/lite-kit) и [способ для Mini 2 от Marker284](https://github.com/Marker284/yandex-station-extended/blob/main/docs/start/root.md).
 
 **Итог нашей успешной цепочки:** компьютер раздавал OTA, TP-Link направлял запросы колонки на компьютер, recovery-система Mini 2 скачала .46, сама колонка сообщила новую версию, ADB/root подтвердились, а позднее был проверен root SSH после reboot.
