@@ -5,7 +5,7 @@
 **What you get:** Alice controls the smart home and Jacob, powered by XiaoZhi, handles voice conversations on the same speaker. This is **Duo1**. It does not hand smart-home control over to Jacob.
 
 > [!IMPORTANT]
-> This guide assumes an **already prepared** Mini 2 with existing administrative access. If Termux is empty, step 1.3 assembles the phone cache. This is not a factory-stock speaker installer. Do not change firmware or access settings to try these steps.
+> **This guide covers launching Duo1 after preparing a Mini 2.** A new speaker first needs the compatible [.46 firmware](MINI2_46_SUCCESSFUL_RECOVERY_2026-11-30.md) and your own administrative SSH access from the phone; this guide does not establish SSH access. If Termux is empty, step 1.3 assembles the required phone files. Other firmware versions have not been tested with Duo1.
 
 ## 1. What must already be in place
 
