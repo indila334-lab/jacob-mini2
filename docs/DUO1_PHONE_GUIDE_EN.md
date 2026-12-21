@@ -138,7 +138,7 @@ Wait for confirmation that Duo has started from RAM and is ready to listen. The 
 
 ## 4. Check that both assistants work
 
-1. **Jacob:** say «Джейкоб» (Jacob). Wait for the cue, ask a short question, and listen until the answer ends. Ask a follow-up without repeating the wake name while the conversation is open.
+1. **Jacob:** say «Джейкоб» (Jacob) as a separate wake word. When audio output is available, a **two-note readiness chime (265 ms)** plays. Ask the question after the chime. Jacob's spoken reply uses the **voice you selected in XiaoZhi Console → Configure**, not a separately synthesized Jacob voice. Later turns use a **short single-note cue (158 ms)**. A busy output device can prevent the chime. See [the full cue and first-word sequence (Russian)](DUO1_SOUND_AND_VOICE.md).
 2. **Return to wake-name standby:** say «Заверши разговор» (end the conversation) or leave 30 seconds of silence. This ends the exchange without stopping Jacob.
 3. **Alice:** ask Alice to turn on a known light. Check the light itself, not just the spoken response.
 4. **Close the monitor:** press `Q`, then Enter in Termux. Call Jacob again. In the verified session, Jacob also kept answering after Termux was closed.
