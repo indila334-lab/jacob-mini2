@@ -4,11 +4,22 @@ import subprocess
 import unittest
 
 SOURCE = Path(__file__).resolve().parents[1] / "tools" / "mini2-stars-temporary.sh"
+PHONE = Path(__file__).resolve().parents[1] / "tools" / "mini2-stars-from-termux.sh"
 
 
 class TemporaryStars(unittest.TestCase):
     def test_shell_syntax(self):
         subprocess.run(["sh", "-n", str(SOURCE)], check=True)
+
+    def test_phone_bridge_keeps_ssh_verified(self):
+        subprocess.run(["sh", "-n", str(PHONE)], check=True)
+        s = PHONE.read_text()
+        self.assertIn("StrictHostKeyChecking=yes", s)
+        self.assertIn("BatchMode=yes", s)
+        self.assertIn("467e47cbdbbd5908173aa0b60f5e433ae0412ae2", s)
+        self.assertIn("root@$ip", s)
+        self.assertNotIn("StrictHostKeyChecking=no", s)
+        self.assertNotIn("UserKnownHostsFile=/dev/null", s)
 
     def test_bounded_and_restorable(self):
         s = SOURCE.read_text()
