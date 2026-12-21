@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/jacob-duo-result.svg" alt="Два ассистента, одна красная Mini 2: Алиса управляет домом, Jacob на базе XiaoZhi AI ведёт голосовые беседы" width="1000">
+  <img src="https://github.com/user-attachments/assets/e74e0700-6ff3-4595-85c4-0dc1dad8b828" alt="Два ассистента, одна красная Mini 2: Алиса управляет домом, Jacob на базе XiaoZhi AI ведёт голосовые беседы" width="1000">
 </p>
 
 <p align="center">
