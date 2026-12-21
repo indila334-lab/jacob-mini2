@@ -23,11 +23,11 @@
 ```sh
 pkg install python curl coreutils
 cd "$HOME"
-curl -fsSL https://raw.githubusercontent.com/indila334-lab/jacob-mini2/main/tools/xiaozhi_first_bind.py -o xiaozhi_first_bind.py
+curl -fsSL https://raw.githubusercontent.com/indila334-lab/jacob-mini2/84ed2337c6082eea070e0a562c0eda37856db0b4/tools/xiaozhi_first_bind.py -o xiaozhi_first_bind.py
 python -m py_compile "$HOME/xiaozhi_first_bind.py"
 ```
 
-**Первичная установка только в своём Termux**. При уже имеющихся `xiaozhi_test.json`, `xiaozhi_response.json` или `xiaozhi_identity.json` их не заменяйте. Для обновлений закрепляйте версию скрипта по конкретному commit и проверяйте SHA-256.
+**Первичная установка только в своём Termux**. При уже имеющихся `xiaozhi_test.json`, `xiaozhi_response.json` или `xiaozhi_identity.json` их не заменяйте. Ссылка скачивания выше закреплена за **проверенной версией Git-коммита**. При обновлении скрипта сверяйте новый исходник и тесты, не заменяйте исполняемый файл на непроверенный.
 
 Для абсолютно нового клиента:
 
