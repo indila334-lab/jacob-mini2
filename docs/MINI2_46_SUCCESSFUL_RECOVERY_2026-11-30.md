@@ -37,6 +37,16 @@
 
 Наш локальный каталог был `/root/lite-kit`. Обёртка `lite-kit-oauth.py` лежала прямо в нём.
 
+На ПК использовали такие подготовительные команды (источники публичные, собственных секретов в них нет):
+
+```sh
+git clone https://github.com/krevetkqqq/lite-kit.git "$HOME/lite-kit"
+curl -fL https://raw.githubusercontent.com/Marker284/yandex-station-extended/main/contrib/lite-kit-oauth.py \
+  -o "$HOME/lite-kit/lite-kit-oauth.py"
+```
+
+В журнале зафиксирована проверка полученного файла обёртки по Git blob `2ffb8d655ee6b234fd4eca85884526d22379197f`. Для новой загрузки сверяйте её с **актуальным** проверенным исходником, а не подменяйте чужим бинарником.
+
 Для своей колонки пользователь создаёт **отдельный приватный файл** `~/lite-kit/oauth-target.json`, который содержит только сведения **его собственного устройства**:
 
 ```json
@@ -70,7 +80,32 @@
 | SHA-256 скачанного нами файла | `192aa9842c77257c4955c9a02cea837f91217d25206d2368815700280ab3c8c3` |
 | Формат по `file` | `ASCII cpio archive (SVR4 with CRC)` |
 
+На нашем ПК URL образа взяли из [OTA-манифеста версии .46](https://github.com/hu553in/yandex-station-root/blob/main/firmware/update_manifest.json). Он содержит поля `downloadUrl`, `fallbackUrl` и `crc32`. Команды для получения того же файла, если адрес в манифесте по-прежнему действителен:
+
+```sh
+curl -fL https://raw.githubusercontent.com/hu553in/yandex-station-root/main/firmware/update_manifest.json \
+  -o "$HOME/mini2-update-manifest.json"
+python3 -c 'import json; print(json.load(open("'"$HOME"'/mini2-update-manifest.json"))["downloadUrl"])'
+```
+
+Скопируйте **выведенный URL** в следующую команду вместо `<URL_ИЗ_МАНИФЕСТА>`:
+
+```sh
+curl -fL '<URL_ИЗ_МАНИФЕСТА>' -o "$HOME/mini2.zip"
+wc -c "$HOME/mini2.zip"
+sha256sum "$HOME/mini2.zip"
+file "$HOME/mini2.zip"
+```
+
 У нас исходный скачанный файл назывался `/root/mini2.zip`. После проверки размера и контрольных сумм сохранили оригинал и поместили **побайтово совпадающую копию** в:
+
+```sh
+mkdir -p "$HOME/lite-kit/firmware/yandexmini_2"
+cp "$HOME/mini2.zip" "$HOME/lite-kit/firmware/yandexmini_2/0.369.1.46.4778262943.20261013.299.zip"
+cmp "$HOME/mini2.zip" "$HOME/lite-kit/firmware/yandexmini_2/0.369.1.46.4778262943.20261013.299.zip"
+```
+
+При успешном `cmp` вывода нет.
 
 ```text
 /root/lite-kit/firmware/yandexmini_2/0.369.1.46.4778262943.20261013.299.zip
