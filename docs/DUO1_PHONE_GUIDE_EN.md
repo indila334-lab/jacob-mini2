@@ -59,6 +59,13 @@ Expect `agent: OK` and `pcm-output-armhf: OK`. If the directory or files are mis
 
 ## 2. Download and verify Duo1
 
+### Public downloads
+
+- [Jacob-Duo1-RAM.zip](https://github.com/indila334-lab/jacob-mini2/blob/fe94ec50541c2783c60b5aad2b1cd1e9aca277f3/natural/termux/Jacob-Duo1-RAM.zip) — the runnable Duo1 package. Use the public ZIP with your own local configuration.
+- [Jacob-House3-RAM.zip](https://github.com/indila334-lab/jacob-mini2/blob/75978c8c76a1bc95484caba72ecf34ad80a539a2/natural/termux/Jacob-House3-RAM.zip) — the source archive for the required saved base. Downloading it **does not create** the prepared copy in Termux; use step 1.2 to check the two files. Do not start House 3 for this trial.
+
+Do not package personal passwords, SSH keys, or the owner's XiaoZhi configuration. Use your own credentials and keep them local. See the [separate firmware guide](MINI2_FIRMWARE_46_EN.md) for the exact tested version.
+
 Open [Jacob-Duo1-RAM.zip](https://github.com/indila334-lab/jacob-mini2/blob/fe94ec50541c2783c60b5aad2b1cd1e9aca277f3/natural/termux/Jacob-Duo1-RAM.zip), choose **Download raw file**, and put it in your Termux home directory under the same name (`~/` in the commands below). Leave the ZIP intact: Python runs it directly.
 
 ```sh
