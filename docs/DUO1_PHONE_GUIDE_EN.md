@@ -57,6 +57,48 @@ SUMS
 
 Expect `agent: OK` and `pcm-output-armhf: OK`. If the directory or files are missing, or a checksum differs, do not proceed. The Duo1 ZIP cannot build the missing base from scratch; a ZIP in Downloads is not a substitute.
 
+### 1.3. Starting with an empty Termux: the exact sequence
+
+1. **Install the tools, download the base and verify it.** Run this on the phone. These downloads write to the named files in the Termux home directory; back up existing files of the same name first.
+
+```sh
+pkg install python openssh curl coreutils
+cd "$HOME" && curl -fL -o Jacob-House3-RAM.zip \
+  https://raw.githubusercontent.com/indila334-lab/jacob-mini2/75978c8c76a1bc95484caba72ecf34ad80a539a2/natural/termux/Jacob-House3-RAM.zip &&
+curl -fL -o prepare_duo1_phone.py \
+  https://raw.githubusercontent.com/indila334-lab/jacob-mini2/3e17ca31bf3a1ef09f0a69a2dbcf222efe5170c2/tools/prepare_duo1_phone.py &&
+python -IB prepare_duo1_phone.py Jacob-House3-RAM.zip --check-base
+```
+
+`HOUSE3_ARCHIVE_OK` verifies the ZIP and its embedded `agent` and `house.sh`. The [verification utility](https://github.com/indila334-lab/jacob-mini2/blob/3e17ca31bf3a1ef09f0a69a2dbcf222efe5170c2/tools/prepare_duo1_phone.py) reads the archive without executing its contents or contacting the speaker.
+
+2. **Supply the exact player if you have it.** Use the `pcm-output-armhf` file from a verified R5, Voice, House 3 or Duo1 copy. The filename alone is not enough: the utility requires SHA-256 `0948f9ffda5ca75d44a4d9a4ce410abdbe6f68653a20dab750f38da12a30267c`. Place only that file in your Termux home directory, not someone else's configuration archive. Run:
+
+```sh
+cd "$HOME" && python -IB prepare_duo1_phone.py Jacob-House3-RAM.zip --player "$HOME/pcm-output-armhf"
+```
+
+Expect `HOUSE3_PHONE_CACHE_OK`. This only creates a local House 3 cache, and does not overwrite a different existing copy. **If you lack the exact player, stop here.** The public House 3 and Duo1 ZIPs do not contain it, and no separate download was found in the public builds checked. The [R5 record has the same checksum](../recovery/baselines/r5/SHA256SUMS) but is not the binary. Do not substitute a similarly named file or rerun older experiments.
+
+3. **Use your own local configuration.** Keep the key for your already established Mini 2 connection as `~/alice-mini2-phone` with mode `600`. This build uses `root` on port `2222` and strict host-key checking. The verified host key for your own speaker must already be saved in OpenSSH. On a clean phone the launcher prompts for the speaker's local IPv4 address. For XiaoZhi, put these files with data from **your own** provisioned client in the home directory:
+
+```text
+xiaozhi_test.json      {"mac":"<your value>","uuid":"<your value>"}
+xiaozhi_response.json  {"websocket":{"url":"wss://<your endpoint>","token":"<your token>"}}
+```
+
+These are schemas, not credentials. Do not overwrite working files. Restrict access with `chmod 600 ~/xiaozhi_test.json ~/xiaozhi_response.json`. Do not reuse someone else's token or send the files to GitHub or chat. Obtaining administrative access or changing firmware is outside this guide.
+
+4. **Download and verify the exact Duo1 ZIP.** This is the command-line equivalent of step 2; if you verify it here, you do not need to repeat that step.
+
+```sh
+cd "$HOME" && curl -fL -o Jacob-Duo1-RAM.zip \
+  https://raw.githubusercontent.com/indila334-lab/jacob-mini2/fe94ec50541c2783c60b5aad2b1cd1e9aca277f3/natural/termux/Jacob-Duo1-RAM.zip &&
+printf '%s  %s\n' b690bd9bd5e954fcbcd60af42d98ff54e24fd27bd2821f599e7a3ab2dab489bd Jacob-Duo1-RAM.zip | sha256sum -c -
+```
+
+Then run `--prepare` followed by `--trial` from step 3. Preparation runs only on the phone. The trial launcher copies the files itself; you do not paste code into system directories on the speaker.
+
 ## 2. Download and verify Duo1
 
 ### Public downloads
@@ -122,6 +164,10 @@ python -IB ~/Jacob-Duo1-RAM.zip --stop
 Verify that Alice still responds and controls the light. Do not restart the speaker to end the trial.
 
 ## What survives power-off
+
+**On the speaker.** The RAM trial transfers four files: `agent` (8,716,412 bytes, dialogue and wake word), `pcm-output-armhf` (875,164 bytes, playback), `house.sh` (4,037 bytes, the Duo1 launcher) and `SHA256SUMS` (inventory). The launcher passes your own XiaoZhi configuration separately. Alice and her settings are not replaced.
+
+**The verified persistent copy on the original speaker** lives in `/jacob-duo1`: `agent.gz`, `pcm-output-armhf.gz`, `house.sh.gz`, `SHA256SUMS.gz`, private `client.json`, `restore.sh` and `LOCAL.sha256`. This is a separate step after a live trial, not a directory to copy from another owner's device. [Keep1b report and storage figures (Russian)](https://github.com/indila334-lab/jacob-mini2/blob/6a41e51eb3be506ee2fa02a45f8a815fe25bbf41/natural/keep/README.md).
 
 The trial runs from **RAM**. The kit remains on your phone, but the running process exits when the speaker powers off. A [persistent copy](https://github.com/indila334-lab/jacob-mini2/blob/6a41e51eb3be506ee2fa02a45f8a815fe25bbf41/natural/keep/README.md) and autostart registration were confirmed separately on the project speaker. **Actual startup after a reboot has not been verified**, so it is outside this guide.
 
